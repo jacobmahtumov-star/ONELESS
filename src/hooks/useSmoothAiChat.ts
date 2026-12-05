@@ -1,11 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { streamClarityChat } from "../lib/aiClient";
-import type { WorkspaceData } from "../types";
+import { proposeAiActions, streamClarityChat } from "../lib/aiClient";
+import type {
+  AiActionProposal,
+  ChatAttachment,
+  GroundingSource,
+  StudioMode,
+  WorkspaceData,
+} from "../types";
 
 export interface SmoothChatMessage {
   id: string;
   role: "user" | "model";
   text: string;
+  attachments?: Array<{ name: string; kind: "image" | "document" }>;
+  suggestedActions?: AiActionProposal[];
+  sources?: GroundingSource[];
 }
 
 export function useSmoothAiChat(data: WorkspaceData, storageKey?: string) {
@@ -16,7 +25,12 @@ export function useSmoothAiChat(data: WorkspaceData, storageKey?: string) {
       if (!raw) return [];
       const parsed = JSON.parse(raw) as SmoothChatMessage[];
       return Array.isArray(parsed)
-        ? parsed.filter((m) => (m.role === "user" || m.role === "model") && typeof m.text === "string" && m.text.trim().length > 0)
+        ? parsed.filter(
+            (m) =>
+              (m.role === "user" || m.role === "model") &&
+              typeof m.text === "string" &&
+              m.text.trim().length > 0
+          )
         : [];
     } catch {
       return [];
@@ -66,16 +80,13 @@ export function useSmoothAiChat(data: WorkspaceData, storageKey?: string) {
         const currentLen = displayedLenRef.current;
 
         if (currentLen < target.length) {
-          // Adaptive smooth cadence: reveal 1 word at a time when backlog is small,
-          // and smoothly accelerate if a huge chunk arrived so it stays snappy (~60fps).
           const dt = Math.min(50, Math.max(8, now - lastTick));
           lastTick = now;
 
           const backlog = target.length - currentLen;
-          const charsPerStep = Math.max(2, Math.ceil((backlog / 24) * (dt / 16)));
+          const charsPerStep = Math.max(2, Math.ceil((backlog / 20) * (dt / 16)));
           let nextLen = Math.min(target.length, currentLen + charsPerStep);
 
-          // Snap cleanly to the end of the current word boundary when close
           if (nextLen < target.length && backlog < 160) {
             const nextSpace = target.indexOf(" ", nextLen);
             if (nextSpace !== -1 && nextSpace - currentLen <= 14) {
@@ -110,19 +121,32 @@ export function useSmoothAiChat(data: WorkspaceData, storageKey?: string) {
   );
 
   const sendMessage = useCallback(
-    async (promptText: string, overrideMessages?: SmoothChatMessage[]) => {
+    async (
+      promptText: string,
+      overrideMessages?: SmoothChatMessage[],
+      options?: {
+        studioMode?: StudioMode;
+        attachments?: ChatAttachment[];
+        proposeActions?: boolean;
+        onCompleteReply?: (replyText: string) => void;
+      }
+    ) => {
       const trimmed = promptText.trim();
-      if (!trimmed || phase !== "idle") return;
+      const atts = options?.attachments ?? [];
+      if ((!trimmed && atts.length === 0) || phase !== "idle") return;
 
       const baseMessages = overrideMessages ?? messages;
       const history = baseMessages
         .filter((m) => m.text.trim().length > 0)
         .map((m) => ({ role: m.role, text: m.text }));
 
+      const effectivePrompt = trimmed || `Analyse the attached file: ${atts.map((a) => a.name).join(", ")}`;
       const userMsg: SmoothChatMessage = {
         id: `u-${Date.now()}`,
         role: "user",
-        text: trimmed,
+        text: effectivePrompt,
+        attachments:
+          atts.length > 0 ? atts.map((a) => ({ name: a.name, kind: a.kind })) : undefined,
       };
       const assistantId = `m-${Date.now() + 1}`;
 
@@ -142,15 +166,41 @@ export function useSmoothAiChat(data: WorkspaceData, storageKey?: string) {
 
       try {
         await streamClarityChat({
-          message: trimmed,
+          message: effectivePrompt,
           history,
           data,
+          studioMode: options?.studioMode,
+          attachments: atts,
           signal: controller.signal,
           onChunk: (chunk) => {
             fullReceivedRef.current += chunk;
           },
+          onSources: (sources) => {
+            setMessages((prev) =>
+              prev.map((m) => (m.id === assistantId ? { ...m, sources } : m))
+            );
+          },
         });
         streamEndedRef.current = true;
+        const completedText = fullReceivedRef.current;
+
+        if (completedText.trim()) {
+          options?.onCompleteReply?.(completedText);
+        }
+
+        if (options?.proposeActions !== false && completedText.trim() && storageKey) {
+          void proposeAiActions({
+            userMessage: effectivePrompt,
+            assistantReply: completedText,
+            data,
+          }).then((actions) => {
+            if (actions.length > 0) {
+              setMessages((prev) =>
+                prev.map((m) => (m.id === assistantId ? { ...m, suggestedActions: actions } : m))
+              );
+            }
+          });
+        }
       } catch (err: unknown) {
         if (controller.signal.aborted) {
           streamEndedRef.current = true;
@@ -169,7 +219,7 @@ export function useSmoothAiChat(data: WorkspaceData, storageKey?: string) {
         activeIdRef.current = null;
       }
     },
-    [data, messages, phase, startRevealLoop, stopRaf]
+    [data, messages, phase, startRevealLoop, stopRaf, storageKey]
   );
 
   const stopGenerating = useCallback(() => {
