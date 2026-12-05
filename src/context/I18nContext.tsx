@@ -6,6 +6,7 @@ interface I18nContextValue {
   language: AppLanguage;
   locale: string;
   shortCode: string;
+  dir: "ltr" | "rtl";
   t: OnelessMessages;
   setLanguage: (lang: AppLanguage) => void;
 }
@@ -25,17 +26,19 @@ export function I18nProvider({
 
   useEffect(() => {
     document.documentElement.lang = meta.code;
-  }, [meta.code]);
+    document.documentElement.dir = meta.dir;
+  }, [meta.code, meta.dir]);
 
   const value = useMemo<I18nContextValue>(
     () => ({
       language: meta.code,
       locale: meta.locale,
       shortCode: meta.shortCode,
+      dir: meta.dir,
       t: getMessages(meta.code),
       setLanguage: onChangeLanguage,
     }),
-    [meta.code, meta.locale, meta.shortCode, onChangeLanguage]
+    [meta.code, meta.locale, meta.shortCode, meta.dir, onChangeLanguage]
   );
 
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
