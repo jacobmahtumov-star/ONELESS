@@ -1,85 +1,195 @@
 import { useCallback, useEffect, useState } from "react";
-import { createEmptyWorkspace, createSeedWorkspace, toIsoDate } from "../data/seed";
+import {
+  createDefaultAutomations,
+  createDefaultVoicePreferences,
+  createDefaultWellness,
+  createEmptyWorkspace,
+  createSeedWorkspace,
+  toIsoDate,
+} from "../data/seed";
+import { detectPreferredLanguage, LANGUAGE_OPTIONS } from "../lib/i18n";
 import type {
   AppLanguage,
+  AutomationRule,
   BillingCadence,
   DailyReflection,
+  FlashcardItem,
   HabitItem,
   ItemScope,
   LifeDomain,
+  LifeMilestone,
+  MemoryNote,
   NoteItem,
+  ProjectItem,
   ReflectionMood,
+  SavingsGoal,
+  SleepLogEntry,
   StepUnit,
   SubscriptionItem,
   SubscriptionStatus,
   TaskItem,
   TaskStatus,
+  TextScale,
   ThemeMode,
   TimeBlock,
+  VoicePreferences,
   WeekStart,
   WorkspaceData,
 } from "../types";
 
 const STORAGE_KEY = "oneless.workspace.v1";
+const VALID_LANGS = new Set(LANGUAGE_OPTIONS.map((o) => o.code));
+
+function normalizeWorkspace(parsed: Partial<WorkspaceData>, fallback?: WorkspaceData): WorkspaceData {
+  const base = fallback ?? createSeedWorkspace();
+  const parsedLang =
+    parsed.language && VALID_LANGS.has(parsed.language)
+      ? parsed.language
+      : base.language ?? "en-GB";
+
+  return {
+    userName: typeof parsed.userName === "string" ? parsed.userName : base.userName,
+    language: parsedLang,
+    onboardingCompleted:
+      typeof parsed.onboardingCompleted === "boolean"
+        ? parsed.onboardingCompleted
+        : base.onboardingCompleted ?? true,
+    proactiveIntelligenceEnabled:
+      typeof parsed.proactiveIntelligenceEnabled === "boolean"
+        ? parsed.proactiveIntelligenceEnabled
+        : base.proactiveIntelligenceEnabled ?? true,
+    textScale:
+      parsed.textScale === "large" || parsed.textScale === "xl" || parsed.textScale === "normal"
+        ? parsed.textScale
+        : base.textScale ?? "normal",
+    highContrast:
+      typeof parsed.highContrast === "boolean"
+        ? parsed.highContrast
+        : base.highContrast ?? false,
+    simplifiedMode:
+      typeof parsed.simplifiedMode === "boolean"
+        ? parsed.simplifiedMode
+        : base.simplifiedMode ?? false,
+    dailyFocusLimit:
+      typeof parsed.dailyFocusLimit === "number" && parsed.dailyFocusLimit >= 1 && parsed.dailyFocusLimit <= 5
+        ? parsed.dailyFocusLimit
+        : base.dailyFocusLimit,
+    dailyIntention: typeof parsed.dailyIntention === "string" ? parsed.dailyIntention : base.dailyIntention,
+    theme:
+      parsed.theme === "dark" || parsed.theme === "light" || parsed.theme === "system"
+        ? parsed.theme
+        : base.theme,
+    weekStart:
+      parsed.weekStart === "sunday" ? "sunday" : parsed.weekStart === "monday" ? "monday" : base.weekStart,
+    timezone:
+      typeof parsed.timezone === "string" && parsed.timezone ? parsed.timezone : base.timezone,
+    notificationsEnabled:
+      typeof parsed.notificationsEnabled === "boolean"
+        ? parsed.notificationsEnabled
+        : base.notificationsEnabled,
+    quietHoursStart:
+      typeof parsed.quietHoursStart === "string" ? parsed.quietHoursStart : base.quietHoursStart,
+    quietHoursEnd:
+      typeof parsed.quietHoursEnd === "string" ? parsed.quietHoursEnd : base.quietHoursEnd,
+    focusSoundEnabled:
+      typeof parsed.focusSoundEnabled === "boolean"
+        ? parsed.focusSoundEnabled
+        : base.focusSoundEnabled,
+    stepUnit: parsed.stepUnit === "mi" ? "mi" : parsed.stepUnit === "km" ? "km" : base.stepUnit,
+    dailyStepGoal:
+      typeof parsed.dailyStepGoal === "number" && parsed.dailyStepGoal >= 1000
+        ? parsed.dailyStepGoal
+        : base.dailyStepGoal,
+    stepLogs:
+      parsed.stepLogs && typeof parsed.stepLogs === "object" && !Array.isArray(parsed.stepLogs)
+        ? (parsed.stepLogs as Record<string, number>)
+        : base.stepLogs,
+    focusMinutesToday:
+      parsed.focusMinutesToday &&
+      typeof parsed.focusMinutesToday === "object" &&
+      !Array.isArray(parsed.focusMinutesToday)
+        ? (parsed.focusMinutesToday as Record<string, number>)
+        : base.focusMinutesToday,
+    householdMembers:
+      Array.isArray(parsed.householdMembers) && parsed.householdMembers.length > 0
+        ? parsed.householdMembers
+        : base.householdMembers,
+    reflections: Array.isArray(parsed.reflections) ? parsed.reflections : base.reflections,
+    tasks: Array.isArray(parsed.tasks) ? parsed.tasks : base.tasks,
+    projects: Array.isArray(parsed.projects) ? parsed.projects : base.projects ?? [],
+    notes: Array.isArray(parsed.notes) ? parsed.notes : base.notes,
+    habits: Array.isArray(parsed.habits) ? parsed.habits : base.habits,
+    subscriptions: Array.isArray(parsed.subscriptions) ? parsed.subscriptions : base.subscriptions,
+    monthlyBudgetLimit:
+      typeof parsed.monthlyBudgetLimit === "number" && parsed.monthlyBudgetLimit >= 0
+        ? parsed.monthlyBudgetLimit
+        : base.monthlyBudgetLimit ?? 0,
+    savingsGoals: Array.isArray(parsed.savingsGoals)
+      ? parsed.savingsGoals
+      : base.savingsGoals ?? [],
+    flashcards: Array.isArray(parsed.flashcards) ? parsed.flashcards : base.flashcards ?? [],
+    blocks: Array.isArray(parsed.blocks) ? parsed.blocks : base.blocks,
+    wellness:
+      parsed.wellness && typeof parsed.wellness === "object"
+        ? {
+            hydrationGoalMl:
+              typeof parsed.wellness.hydrationGoalMl === "number"
+                ? parsed.wellness.hydrationGoalMl
+                : 2250,
+            hydrationLogs:
+              parsed.wellness.hydrationLogs && typeof parsed.wellness.hydrationLogs === "object"
+                ? parsed.wellness.hydrationLogs
+                : {},
+            sleepLogs:
+              parsed.wellness.sleepLogs && typeof parsed.wellness.sleepLogs === "object"
+                ? parsed.wellness.sleepLogs
+                : {},
+            medications: Array.isArray(parsed.wellness.medications)
+              ? parsed.wellness.medications
+              : [],
+            appointments: Array.isArray(parsed.wellness.appointments)
+              ? parsed.wellness.appointments
+              : [],
+            journal: Array.isArray(parsed.wellness.journal) ? parsed.wellness.journal : [],
+          }
+        : base.wellness ?? createDefaultWellness(),
+    automations: Array.isArray(parsed.automations)
+      ? parsed.automations
+      : base.automations ?? createDefaultAutomations(),
+    memoryNotes: Array.isArray(parsed.memoryNotes) ? parsed.memoryNotes : base.memoryNotes ?? [],
+    milestones: Array.isArray(parsed.milestones) ? parsed.milestones : base.milestones ?? [],
+    voicePreferences:
+      parsed.voicePreferences && typeof parsed.voicePreferences === "object"
+        ? {
+            voiceName: parsed.voicePreferences.voiceName ?? "Kore",
+            speechRate:
+              typeof parsed.voicePreferences.speechRate === "number"
+                ? parsed.voicePreferences.speechRate
+                : 1.0,
+            autoSpeak: Boolean(parsed.voicePreferences.autoSpeak),
+            useCloudTts:
+              typeof parsed.voicePreferences.useCloudTts === "boolean"
+                ? parsed.voicePreferences.useCloudTts
+                : true,
+          }
+        : base.voicePreferences ?? createDefaultVoicePreferences(),
+  };
+}
 
 function loadInitialWorkspace(): WorkspaceData {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      return createSeedWorkspace();
+      const seed = createSeedWorkspace();
+      seed.language = detectPreferredLanguage();
+      seed.onboardingCompleted = false;
+      return seed;
     }
     const parsed = JSON.parse(raw) as Partial<WorkspaceData>;
     if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.tasks)) {
       return createSeedWorkspace();
     }
-    return {
-      userName: typeof parsed.userName === "string" ? parsed.userName : "Personal",
-      language:
-        parsed.language === "ru" || parsed.language === "es" || parsed.language === "en-GB"
-          ? parsed.language
-          : "en-GB",
-      dailyFocusLimit:
-        typeof parsed.dailyFocusLimit === "number" && parsed.dailyFocusLimit >= 1 && parsed.dailyFocusLimit <= 5
-          ? parsed.dailyFocusLimit
-          : 3,
-      dailyIntention: typeof parsed.dailyIntention === "string" ? parsed.dailyIntention : "",
-      theme:
-        parsed.theme === "dark" || parsed.theme === "light" || parsed.theme === "system"
-          ? parsed.theme
-          : "light",
-      weekStart: parsed.weekStart === "sunday" ? "sunday" : "monday",
-      timezone:
-        typeof parsed.timezone === "string" && parsed.timezone
-          ? parsed.timezone
-          : Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
-      notificationsEnabled: typeof parsed.notificationsEnabled === "boolean" ? parsed.notificationsEnabled : true,
-      quietHoursStart: typeof parsed.quietHoursStart === "string" ? parsed.quietHoursStart : "21:30",
-      quietHoursEnd: typeof parsed.quietHoursEnd === "string" ? parsed.quietHoursEnd : "07:30",
-      focusSoundEnabled: typeof parsed.focusSoundEnabled === "boolean" ? parsed.focusSoundEnabled : true,
-      stepUnit: parsed.stepUnit === "mi" ? "mi" : "km",
-      dailyStepGoal:
-        typeof parsed.dailyStepGoal === "number" && parsed.dailyStepGoal >= 1000
-          ? parsed.dailyStepGoal
-          : 8000,
-      stepLogs:
-        parsed.stepLogs && typeof parsed.stepLogs === "object" && !Array.isArray(parsed.stepLogs)
-          ? (parsed.stepLogs as Record<string, number>)
-          : {},
-      focusMinutesToday:
-        parsed.focusMinutesToday && typeof parsed.focusMinutesToday === "object" && !Array.isArray(parsed.focusMinutesToday)
-          ? (parsed.focusMinutesToday as Record<string, number>)
-          : {},
-      householdMembers:
-        Array.isArray(parsed.householdMembers) && parsed.householdMembers.length > 0
-          ? parsed.householdMembers
-          : ["Me", "Household"],
-      reflections: Array.isArray(parsed.reflections) ? parsed.reflections : [],
-      tasks: parsed.tasks,
-      notes: Array.isArray(parsed.notes) ? parsed.notes : [],
-      habits: Array.isArray(parsed.habits) ? parsed.habits : [],
-      subscriptions: Array.isArray(parsed.subscriptions) ? parsed.subscriptions : [],
-      blocks: Array.isArray(parsed.blocks) ? parsed.blocks : [],
-    };
+    return normalizeWorkspace(parsed);
   } catch {
     return createSeedWorkspace();
   }
@@ -122,6 +232,16 @@ export function useOnelessStore() {
     return undefined;
   }, [data.theme]);
 
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.remove("a11y-text-lg", "a11y-text-xl");
+    if (data.textScale === "large") root.classList.add("a11y-text-lg");
+    else if (data.textScale === "xl") root.classList.add("a11y-text-xl");
+
+    if (data.highContrast) root.classList.add("a11y-contrast");
+    else root.classList.remove("a11y-contrast");
+  }, [data.textScale, data.highContrast]);
+
   const setTheme = useCallback((theme: ThemeMode) => {
     setData((prev) => ({ ...prev, theme }));
   }, []);
@@ -156,6 +276,26 @@ export function useOnelessStore() {
     setData((prev) => ({ ...prev, language }));
   }, []);
 
+  const setOnboardingCompleted = useCallback((onboardingCompleted: boolean) => {
+    setData((prev) => ({ ...prev, onboardingCompleted }));
+  }, []);
+
+  const setProactiveIntelligenceEnabled = useCallback((proactiveIntelligenceEnabled: boolean) => {
+    setData((prev) => ({ ...prev, proactiveIntelligenceEnabled }));
+  }, []);
+
+  const setTextScale = useCallback((textScale: TextScale) => {
+    setData((prev) => ({ ...prev, textScale }));
+  }, []);
+
+  const setHighContrast = useCallback((highContrast: boolean) => {
+    setData((prev) => ({ ...prev, highContrast }));
+  }, []);
+
+  const setSimplifiedMode = useCallback((simplifiedMode: boolean) => {
+    setData((prev) => ({ ...prev, simplifiedMode }));
+  }, []);
+
   const setDailyFocusLimit = useCallback((dailyFocusLimit: number) => {
     const clamped = Math.max(1, Math.min(5, dailyFocusLimit));
     setData((prev) => ({ ...prev, dailyFocusLimit: clamped }));
@@ -174,6 +314,16 @@ export function useOnelessStore() {
 
   const setStepUnit = useCallback((stepUnit: StepUnit) => {
     setData((prev) => ({ ...prev, stepUnit }));
+  }, []);
+
+  const updateVoicePreferences = useCallback((patch: Partial<VoicePreferences>) => {
+    setData((prev) => ({
+      ...prev,
+      voicePreferences: {
+        ...(prev.voicePreferences ?? createDefaultVoicePreferences()),
+        ...patch,
+      },
+    }));
   }, []);
 
   const addNote = useCallback(
@@ -555,69 +705,417 @@ export function useOnelessStore() {
     }));
   }, []);
 
+  // --- WELLNESS ACTIONS ---
+  const addHydrationMl = useCallback((deltaMl: number, dateIso = toIsoDate(new Date())) => {
+    if (!Number.isFinite(deltaMl) || deltaMl === 0) return;
+    setData((prev) => {
+      const w = prev.wellness ?? createDefaultWellness();
+      const curr = w.hydrationLogs[dateIso] ?? 0;
+      return {
+        ...prev,
+        wellness: {
+          ...w,
+          hydrationLogs: {
+            ...w.hydrationLogs,
+            [dateIso]: Math.max(0, Math.min(8000, Math.round(curr + deltaMl))),
+          },
+        },
+      };
+    });
+  }, []);
+
+  const setHydrationGoalMl = useCallback((goalMl: number) => {
+    const clamped = Math.max(500, Math.min(6000, Math.round(goalMl)));
+    setData((prev) => {
+      const w = prev.wellness ?? createDefaultWellness();
+      return { ...prev, wellness: { ...w, hydrationGoalMl: clamped } };
+    });
+  }, []);
+
+  const logSleep = useCallback((entry: SleepLogEntry, dateIso = toIsoDate(new Date())) => {
+    setData((prev) => {
+      const w = prev.wellness ?? createDefaultWellness();
+      return {
+        ...prev,
+        wellness: {
+          ...w,
+          sleepLogs: {
+            ...w.sleepLogs,
+            [dateIso]: entry,
+          },
+        },
+      };
+    });
+  }, []);
+
+  const addMedication = useCallback((input: { name: string; dosage: string; time: string }) => {
+    const name = input.name.trim();
+    if (!name) return;
+    setData((prev) => {
+      const w = prev.wellness ?? createDefaultWellness();
+      return {
+        ...prev,
+        wellness: {
+          ...w,
+          medications: [
+            ...w.medications,
+            {
+              id: makeId("med"),
+              name,
+              dosage: input.dosage.trim() || "1 dose",
+              time: input.time || "08:30",
+              takenDates: [],
+            },
+          ],
+        },
+      };
+    });
+  }, []);
+
+  const toggleMedicationDate = useCallback((medId: string, dateIso = toIsoDate(new Date())) => {
+    setData((prev) => {
+      const w = prev.wellness ?? createDefaultWellness();
+      return {
+        ...prev,
+        wellness: {
+          ...w,
+          medications: w.medications.map((m) => {
+            if (m.id !== medId) return m;
+            const taken = m.takenDates.includes(dateIso);
+            return {
+              ...m,
+              takenDates: taken ? m.takenDates.filter((d) => d !== dateIso) : [...m.takenDates, dateIso],
+            };
+          }),
+        },
+      };
+    });
+  }, []);
+
+  const deleteMedication = useCallback((medId: string) => {
+    setData((prev) => {
+      const w = prev.wellness ?? createDefaultWellness();
+      return {
+        ...prev,
+        wellness: {
+          ...w,
+          medications: w.medications.filter((m) => m.id !== medId),
+        },
+      };
+    });
+  }, []);
+
+  const addAppointment = useCallback(
+    (input: { title: string; date: string; time: string; notes?: string }) => {
+      const title = input.title.trim();
+      if (!title) return;
+      setData((prev) => {
+        const w = prev.wellness ?? createDefaultWellness();
+        return {
+          ...prev,
+          wellness: {
+            ...w,
+            appointments: [
+              ...w.appointments,
+              {
+                id: makeId("appt"),
+                title,
+                date: input.date || toIsoDate(new Date()),
+                time: input.time || "10:00",
+                notes: input.notes?.trim() || undefined,
+              },
+            ].sort((a, b) => a.date.localeCompare(b.date)),
+          },
+        };
+      });
+    },
+    []
+  );
+
+  const deleteAppointment = useCallback((apptId: string) => {
+    setData((prev) => {
+      const w = prev.wellness ?? createDefaultWellness();
+      return {
+        ...prev,
+        wellness: {
+          ...w,
+          appointments: w.appointments.filter((a) => a.id !== apptId),
+        },
+      };
+    });
+  }, []);
+
+  const addWellnessJournal = useCallback(
+    (input: { energy: 1 | 2 | 3 | 4 | 5; mood: string; note: string }) => {
+      const note = input.note.trim();
+      if (!note) return;
+      setData((prev) => {
+        const w = prev.wellness ?? createDefaultWellness();
+        return {
+          ...prev,
+          wellness: {
+            ...w,
+            journal: [
+              {
+                id: makeId("wj"),
+                date: toIsoDate(new Date()),
+                energy: input.energy,
+                mood: input.mood.trim() || "Balanced",
+                note,
+              },
+              ...w.journal,
+            ].slice(0, 30),
+          },
+        };
+      });
+    },
+    []
+  );
+
+  // --- PROJECTS & MILESTONES ---
+  const addProject = useCallback(
+    (input: {
+      title: string;
+      goal: string;
+      domain: LifeDomain;
+      deadline?: string;
+      blocker?: string;
+      assignee?: string;
+    }) => {
+      const title = input.title.trim();
+      if (!title) return;
+      const proj: ProjectItem = {
+        id: makeId("proj"),
+        title,
+        goal: input.goal.trim() || "Move forward calmly step by step.",
+        domain: input.domain,
+        status: "active",
+        deadline: input.deadline || undefined,
+        blocker: input.blocker?.trim() || undefined,
+        assignee: input.assignee || "Me",
+        progressPct: 0,
+        createdAt: toIsoDate(new Date()),
+      };
+      setData((prev) => ({ ...prev, projects: [proj, ...(prev.projects ?? [])] }));
+    },
+    []
+  );
+
+  const updateProject = useCallback((id: string, patch: Partial<Omit<ProjectItem, "id" | "createdAt">>) => {
+    setData((prev) => ({
+      ...prev,
+      projects: (prev.projects ?? []).map((p) => (p.id === id ? { ...p, ...patch } : p)),
+    }));
+  }, []);
+
+  const deleteProject = useCallback((id: string) => {
+    setData((prev) => ({
+      ...prev,
+      projects: (prev.projects ?? []).filter((p) => p.id !== id),
+    }));
+  }, []);
+
+  // --- BUDGET CAP & SAVINGS GOALS ---
+  const setMonthlyBudgetLimit = useCallback((limit: number) => {
+    const clean = Math.max(0, Math.round(Number.isFinite(limit) ? limit : 0));
+    setData((prev) => ({ ...prev, monthlyBudgetLimit: clean }));
+  }, []);
+
+  const addSavingsGoal = useCallback(
+    (input: { title: string; targetAmount: number; currentAmount?: number; targetDate?: string }) => {
+      const title = input.title.trim();
+      if (!title || !Number.isFinite(input.targetAmount) || input.targetAmount <= 0) return;
+      const goal: SavingsGoal = {
+        id: makeId("goal"),
+        title,
+        targetAmount: Math.round(input.targetAmount * 100) / 100,
+        currentAmount: Math.max(0, Math.round((input.currentAmount ?? 0) * 100) / 100),
+        targetDate: input.targetDate || undefined,
+      };
+      setData((prev) => ({ ...prev, savingsGoals: [...(prev.savingsGoals ?? []), goal] }));
+    },
+    []
+  );
+
+  const updateSavingsGoal = useCallback((id: string, patch: Partial<Omit<SavingsGoal, "id">>) => {
+    setData((prev) => ({
+      ...prev,
+      savingsGoals: (prev.savingsGoals ?? []).map((g) => (g.id === id ? { ...g, ...patch } : g)),
+    }));
+  }, []);
+
+  const deleteSavingsGoal = useCallback((id: string) => {
+    setData((prev) => ({
+      ...prev,
+      savingsGoals: (prev.savingsGoals ?? []).filter((g) => g.id !== id),
+    }));
+  }, []);
+
+  // --- INTERACTIVE FLASHCARDS ---
+  const addFlashcards = useCallback(
+    (cards: Array<Omit<FlashcardItem, "id" | "confidence" | "createdAt">>) => {
+      if (!Array.isArray(cards) || cards.length === 0) return;
+      const todayIso = toIsoDate(new Date());
+      const created: FlashcardItem[] = cards.map((c) => ({
+        ...c,
+        id: makeId("fc"),
+        confidence: 1,
+        createdAt: todayIso,
+      }));
+      setData((prev) => ({
+        ...prev,
+        flashcards: [...created, ...(prev.flashcards ?? [])].slice(0, 60),
+      }));
+    },
+    []
+  );
+
+  const rateFlashcard = useCallback((id: string, confidence: 1 | 2 | 3) => {
+    setData((prev) => ({
+      ...prev,
+      flashcards: (prev.flashcards ?? []).map((c) => (c.id === id ? { ...c, confidence } : c)),
+    }));
+  }, []);
+
+  const deleteFlashcard = useCallback((id: string) => {
+    setData((prev) => ({
+      ...prev,
+      flashcards: (prev.flashcards ?? []).filter((c) => c.id !== id),
+    }));
+  }, []);
+
+  // --- AUTOMATION RULES ---
+  const addAutomation = useCallback(
+    (input: Omit<AutomationRule, "id">) => {
+      setData((prev) => ({
+        ...prev,
+        automations: [
+          { ...input, id: makeId("auto"), history: input.history ?? [] },
+          ...(prev.automations ?? createDefaultAutomations()),
+        ],
+      }));
+    },
+    []
+  );
+
+  const updateAutomation = useCallback((id: string, patch: Partial<Omit<AutomationRule, "id">>) => {
+    setData((prev) => ({
+      ...prev,
+      automations: (prev.automations ?? createDefaultAutomations()).map((a) =>
+        a.id === id ? { ...a, ...patch } : a
+      ),
+    }));
+  }, []);
+
+  const toggleAutomation = useCallback((id: string) => {
+    setData((prev) => ({
+      ...prev,
+      automations: (prev.automations ?? createDefaultAutomations()).map((a) =>
+        a.id === id ? { ...a, enabled: !a.enabled } : a
+      ),
+    }));
+  }, []);
+
+  const recordAutomationRun = useCallback((id: string, summary: string) => {
+    const nowIso = new Date().toISOString();
+    setData((prev) => ({
+      ...prev,
+      automations: (prev.automations ?? createDefaultAutomations()).map((a) =>
+        a.id === id
+          ? {
+              ...a,
+              lastRunAt: nowIso,
+              lastSummary: summary,
+              history: [{ at: nowIso, summary }, ...(a.history ?? [])].slice(0, 6),
+            }
+          : a
+      ),
+    }));
+  }, []);
+
+  const deleteAutomation = useCallback((id: string) => {
+    setData((prev) => ({
+      ...prev,
+      automations: (prev.automations ?? []).filter((a) => a.id !== id),
+    }));
+  }, []);
+
+  // --- USER-CONTROLLED MEMORY & TIMELINE MILESTONES ---
+  const addMemoryNote = useCallback(
+    (input: { text: string; category?: MemoryNote["category"] }) => {
+      const text = input.text.trim();
+      if (!text) return;
+      setData((prev) => ({
+        ...prev,
+        memoryNotes: [
+          {
+            id: makeId("mem"),
+            text,
+            category: input.category ?? "Preference",
+            pinned: true,
+            createdAt: toIsoDate(new Date()),
+          },
+          ...(prev.memoryNotes ?? []),
+        ],
+      }));
+    },
+    []
+  );
+
+  const deleteMemoryNote = useCallback((id: string) => {
+    setData((prev) => ({
+      ...prev,
+      memoryNotes: (prev.memoryNotes ?? []).filter((m) => m.id !== id),
+    }));
+  }, []);
+
+  const addMilestone = useCallback(
+    (input: { title: string; domain: LifeDomain; date?: string; note?: string }) => {
+      const title = input.title.trim();
+      if (!title) return;
+      setData((prev) => ({
+        ...prev,
+        milestones: [
+          {
+            id: makeId("ms"),
+            title,
+            domain: input.domain,
+            date: input.date || toIsoDate(new Date()),
+            note: input.note?.trim() || undefined,
+          },
+          ...(prev.milestones ?? []),
+        ].sort((a, b) => b.date.localeCompare(a.date)),
+      }));
+    },
+    []
+  );
+
+  const deleteMilestone = useCallback((id: string) => {
+    setData((prev) => ({
+      ...prev,
+      milestones: (prev.milestones ?? []).filter((m) => m.id !== id),
+    }));
+  }, []);
+
   const restoreSampleData = useCallback(() => {
     setData((prev) => ({
       ...createSeedWorkspace(),
       theme: prev.theme,
+      language: prev.language,
+      onboardingCompleted: true,
     }));
   }, []);
 
   const clearAllData = useCallback(() => {
-    setData((prev) => createEmptyWorkspace(prev.theme));
+    setData((prev) => ({
+      ...createEmptyWorkspace(prev.theme),
+      language: prev.language,
+      onboardingCompleted: true,
+    }));
   }, []);
 
   const replaceWorkspaceData = useCallback((parsed: Partial<WorkspaceData>) => {
-    setData((prev) => ({
-      userName: typeof parsed.userName === "string" ? parsed.userName : prev.userName,
-      language:
-        parsed.language === "ru" || parsed.language === "es" || parsed.language === "en-GB"
-          ? parsed.language
-          : prev.language ?? "en-GB",
-      dailyFocusLimit:
-        typeof parsed.dailyFocusLimit === "number" ? Math.max(1, Math.min(5, parsed.dailyFocusLimit)) : 3,
-      dailyIntention: typeof parsed.dailyIntention === "string" ? parsed.dailyIntention : "",
-      theme:
-        parsed.theme === "dark" || parsed.theme === "light" || parsed.theme === "system"
-          ? parsed.theme
-          : prev.theme,
-      weekStart: parsed.weekStart === "sunday" ? "sunday" : parsed.weekStart === "monday" ? "monday" : prev.weekStart,
-      timezone: typeof parsed.timezone === "string" && parsed.timezone ? parsed.timezone : prev.timezone,
-      notificationsEnabled:
-        typeof parsed.notificationsEnabled === "boolean"
-          ? parsed.notificationsEnabled
-          : prev.notificationsEnabled,
-      quietHoursStart:
-        typeof parsed.quietHoursStart === "string" ? parsed.quietHoursStart : prev.quietHoursStart,
-      quietHoursEnd:
-        typeof parsed.quietHoursEnd === "string" ? parsed.quietHoursEnd : prev.quietHoursEnd,
-      focusSoundEnabled:
-        typeof parsed.focusSoundEnabled === "boolean"
-          ? parsed.focusSoundEnabled
-          : prev.focusSoundEnabled,
-      stepUnit: parsed.stepUnit === "mi" ? "mi" : parsed.stepUnit === "km" ? "km" : prev.stepUnit,
-      dailyStepGoal:
-        typeof parsed.dailyStepGoal === "number" && parsed.dailyStepGoal >= 1000
-          ? parsed.dailyStepGoal
-          : prev.dailyStepGoal,
-      stepLogs:
-        parsed.stepLogs && typeof parsed.stepLogs === "object" && !Array.isArray(parsed.stepLogs)
-          ? (parsed.stepLogs as Record<string, number>)
-          : prev.stepLogs,
-      focusMinutesToday:
-        parsed.focusMinutesToday && typeof parsed.focusMinutesToday === "object" && !Array.isArray(parsed.focusMinutesToday)
-          ? (parsed.focusMinutesToday as Record<string, number>)
-          : prev.focusMinutesToday,
-      householdMembers:
-        Array.isArray(parsed.householdMembers) && parsed.householdMembers.length > 0
-          ? parsed.householdMembers
-          : prev.householdMembers,
-      reflections: Array.isArray(parsed.reflections) ? parsed.reflections : [],
-      tasks: Array.isArray(parsed.tasks) ? parsed.tasks : [],
-      notes: Array.isArray(parsed.notes) ? parsed.notes : [],
-      habits: Array.isArray(parsed.habits) ? parsed.habits : [],
-      subscriptions: Array.isArray(parsed.subscriptions) ? parsed.subscriptions : [],
-      blocks: Array.isArray(parsed.blocks) ? parsed.blocks : [],
-    }));
+    setData((prev) => normalizeWorkspace(parsed, prev));
   }, []);
 
   const importWorkspaceJson = useCallback((rawJson: string): { ok: boolean; error?: string } => {
@@ -626,57 +1124,7 @@ export function useOnelessStore() {
       if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.tasks)) {
         return { ok: false, error: "Invalid ONELESS backup format." };
       }
-      setData((prev) => ({
-        userName: typeof parsed.userName === "string" ? parsed.userName : prev.userName,
-        language:
-          parsed.language === "ru" || parsed.language === "es" || parsed.language === "en-GB"
-            ? parsed.language
-            : prev.language ?? "en-GB",
-        dailyFocusLimit:
-          typeof parsed.dailyFocusLimit === "number" ? Math.max(1, Math.min(5, parsed.dailyFocusLimit)) : 3,
-        dailyIntention: typeof parsed.dailyIntention === "string" ? parsed.dailyIntention : "",
-        theme:
-          parsed.theme === "dark" || parsed.theme === "light" || parsed.theme === "system"
-            ? parsed.theme
-            : prev.theme,
-        weekStart: parsed.weekStart === "sunday" ? "sunday" : parsed.weekStart === "monday" ? "monday" : prev.weekStart,
-        timezone: typeof parsed.timezone === "string" && parsed.timezone ? parsed.timezone : prev.timezone,
-        notificationsEnabled:
-          typeof parsed.notificationsEnabled === "boolean"
-            ? parsed.notificationsEnabled
-            : prev.notificationsEnabled,
-        quietHoursStart:
-          typeof parsed.quietHoursStart === "string" ? parsed.quietHoursStart : prev.quietHoursStart,
-        quietHoursEnd:
-          typeof parsed.quietHoursEnd === "string" ? parsed.quietHoursEnd : prev.quietHoursEnd,
-        focusSoundEnabled:
-          typeof parsed.focusSoundEnabled === "boolean"
-            ? parsed.focusSoundEnabled
-            : prev.focusSoundEnabled,
-        stepUnit: parsed.stepUnit === "mi" ? "mi" : parsed.stepUnit === "km" ? "km" : prev.stepUnit,
-        dailyStepGoal:
-          typeof parsed.dailyStepGoal === "number" && parsed.dailyStepGoal >= 1000
-            ? parsed.dailyStepGoal
-            : prev.dailyStepGoal,
-        stepLogs:
-          parsed.stepLogs && typeof parsed.stepLogs === "object" && !Array.isArray(parsed.stepLogs)
-            ? (parsed.stepLogs as Record<string, number>)
-            : prev.stepLogs,
-        focusMinutesToday:
-          parsed.focusMinutesToday && typeof parsed.focusMinutesToday === "object" && !Array.isArray(parsed.focusMinutesToday)
-            ? (parsed.focusMinutesToday as Record<string, number>)
-            : prev.focusMinutesToday,
-        householdMembers:
-          Array.isArray(parsed.householdMembers) && parsed.householdMembers.length > 0
-            ? parsed.householdMembers
-            : prev.householdMembers,
-        reflections: Array.isArray(parsed.reflections) ? parsed.reflections : [],
-        tasks: parsed.tasks ?? [],
-        notes: Array.isArray(parsed.notes) ? parsed.notes : [],
-        habits: Array.isArray(parsed.habits) ? parsed.habits : [],
-        subscriptions: Array.isArray(parsed.subscriptions) ? parsed.subscriptions : [],
-        blocks: Array.isArray(parsed.blocks) ? parsed.blocks : [],
-      }));
+      setData((prev) => normalizeWorkspace(parsed, prev));
       return { ok: true };
     } catch {
       return { ok: false, error: "Could not parse JSON file." };
@@ -692,10 +1140,16 @@ export function useOnelessStore() {
     setDailyIntention,
     setUserName,
     setLanguage,
+    setOnboardingCompleted,
+    setProactiveIntelligenceEnabled,
+    setTextScale,
+    setHighContrast,
+    setSimplifiedMode,
     setDailyFocusLimit,
     setReminderSettings,
     setFocusSoundEnabled,
     setStepUnit,
+    updateVoicePreferences,
     logFocusMinutes,
     addSteps,
     setStepsForDate,
@@ -714,6 +1168,16 @@ export function useOnelessStore() {
     restoreTask,
     clearClosedTasks,
     reorderFocusTask,
+    addProject,
+    updateProject,
+    deleteProject,
+    setMonthlyBudgetLimit,
+    addSavingsGoal,
+    updateSavingsGoal,
+    deleteSavingsGoal,
+    addFlashcards,
+    rateFlashcard,
+    deleteFlashcard,
     addHabit,
     toggleHabitDate,
     toggleHabitActive,
@@ -726,6 +1190,24 @@ export function useOnelessStore() {
     archiveCancelledSubscriptions,
     addBlock,
     deleteBlock,
+    addHydrationMl,
+    setHydrationGoalMl,
+    logSleep,
+    addMedication,
+    toggleMedicationDate,
+    deleteMedication,
+    addAppointment,
+    deleteAppointment,
+    addWellnessJournal,
+    addAutomation,
+    updateAutomation,
+    toggleAutomation,
+    recordAutomationRun,
+    deleteAutomation,
+    addMemoryNote,
+    deleteMemoryNote,
+    addMilestone,
+    deleteMilestone,
     restoreSampleData,
     clearAllData,
     importWorkspaceJson,
