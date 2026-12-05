@@ -6,7 +6,7 @@ function renderInlineFormatting(text: string): React.ReactNode[] {
   return tokens.map((token, idx) => {
     if (token.startsWith("**") && token.endsWith("**") && token.length > 4) {
       return (
-        <strong key={idx} className="font-semibold text-slate-950 dark:text-white">
+        <strong key={idx} className="font-semibold text-[var(--text-primary)]">
           {token.slice(2, -2)}
         </strong>
       );
@@ -15,7 +15,7 @@ function renderInlineFormatting(text: string): React.ReactNode[] {
       return (
         <code
           key={idx}
-          className="rounded bg-slate-200/75 px-1.5 py-0.5 font-mono text-[0.85em] text-slate-900 dark:bg-slate-800 dark:text-violet-300"
+          className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[0.85em] text-[var(--accent-ink)]"
         >
           {token.slice(1, -1)}
         </code>
@@ -34,12 +34,12 @@ function renderInlineFormatting(text: string): React.ReactNode[] {
 
 export function AiThinkingIndicator({ label = "Thinking..." }: { label?: string }) {
   return (
-    <div className="inline-flex items-center gap-2.5 text-xs text-slate-500 dark:text-slate-400">
+    <div className="inline-flex items-center gap-2.5 text-xs text-[var(--text-secondary)]">
       <span className="inline-flex items-center gap-1" aria-hidden="true">
         {[0, 1, 2].map((i) => (
           <motion.span
             key={i}
-            className="h-1.5 w-1.5 rounded-full bg-violet-500"
+            className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]"
             animate={{ opacity: [0.3, 1, 0.3], scale: [0.85, 1.1, 0.85] }}
             transition={{
               duration: 1.1,
@@ -107,7 +107,9 @@ export function AiProse({ text, isStreaming = false, isThinking = false }: AiPro
 
     if (line === "---" || line === "***") {
       flushList(idx);
-      blocks.push(<hr key={`hr-${idx}`} className="my-3 border-slate-200 dark:border-slate-800" />);
+      blocks.push(
+        <hr key={`hr-${idx}`} className="my-3 border-[var(--border-hairline)]" />
+      );
       return;
     }
 
@@ -121,8 +123,8 @@ export function AiProse({ text, isStreaming = false, isThinking = false }: AiPro
           key={`h-${idx}`}
           className={
             level === 1
-              ? "mt-3 mb-1.5 font-display text-base font-semibold text-slate-950 first:mt-0 dark:text-white"
-              : "mt-2.5 mb-1 text-sm font-semibold text-slate-900 first:mt-0 dark:text-slate-100"
+              ? "mt-3 mb-1.5 font-display text-base font-semibold tracking-tight text-[var(--text-primary)] first:mt-0"
+              : "mt-2.5 mb-1 font-display text-sm font-semibold text-[var(--text-primary)] first:mt-0"
           }
         >
           {renderInlineFormatting(content)}
@@ -162,11 +164,11 @@ export function AiProse({ text, isStreaming = false, isThinking = false }: AiPro
   flushList(lines.length);
 
   return (
-    <div className="text-sm text-slate-800 dark:text-slate-200">
+    <div className="text-sm text-[var(--text-primary)]">
       {blocks}
       {isStreaming && (
         <span
-          className="ml-1 inline-block h-3.5 w-1.5 translate-y-[2px] rounded-[1px] bg-violet-600 align-baseline dark:bg-violet-400"
+          className="ml-1 inline-block h-3.5 w-1.5 translate-y-[2px] rounded-[1px] bg-[var(--accent)] align-baseline"
           aria-hidden="true"
         />
       )}

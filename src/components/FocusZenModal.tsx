@@ -30,7 +30,6 @@ export function FocusZenModal({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
 
-  // Clean up subtle brown-noise synthesizer on close or toggle
   useEffect(() => {
     if (!open || !ambientOn) {
       if (gainNodeRef.current && audioCtxRef.current) {
@@ -44,7 +43,9 @@ export function FocusZenModal({
     }
 
     try {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
 
       if (!audioCtxRef.current) {
@@ -114,12 +115,12 @@ export function FocusZenModal({
         role="dialog"
         aria-modal="true"
         aria-label="ONELESS Deep Focus Zen Mode"
-        className="fixed inset-0 z-50 flex flex-col items-center justify-between bg-[#060913] px-6 py-8 text-slate-100"
+        className="fixed inset-0 z-50 flex flex-col items-center justify-between bg-[#090A0F] px-6 py-8 text-slate-100"
       >
         {/* Top bar */}
         <div className="flex w-full max-w-3xl items-center justify-between">
           <div className="flex items-center gap-2 text-xs text-slate-400">
-            <span className="font-display font-semibold tracking-wide text-slate-200">ONELESS</span>
+            <span className="font-display font-semibold tracking-wide text-slate-100">ONELESS</span>
             <span>/</span>
             <span>Deep Focus Sanctuary</span>
           </div>
@@ -127,10 +128,10 @@ export function FocusZenModal({
             <button
               type="button"
               onClick={() => setAmbientOn((v) => !v)}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+              className={`inline-flex h-10 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-medium transition-colors ${
                 ambientOn
                   ? "border-violet-500/70 bg-violet-950/60 text-violet-200"
-                  : "border-slate-800 bg-slate-900/70 text-slate-400 hover:text-slate-200"
+                  : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
               }`}
               title="Toggle warm low-pass brown noise"
             >
@@ -140,7 +141,7 @@ export function FocusZenModal({
             <button
               type="button"
               onClick={onClose}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800"
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3.5 text-xs font-medium text-slate-200 hover:bg-white/10"
             >
               <X className="h-3.5 w-3.5" />
               <span>Exit</span>
@@ -150,15 +151,13 @@ export function FocusZenModal({
 
         {/* Center Ring */}
         <div className="flex flex-col items-center text-center">
-          <span className="rounded-md border border-slate-800 bg-slate-900/80 px-2.5 py-1 font-mono text-[11px] uppercase tracking-wider text-violet-400">
+          <div className="font-mono text-[11px] uppercase tracking-[0.18em] text-violet-400">
             {task.domain} · Single Priority
-          </span>
-          <h2 className="mt-4 max-w-xl font-display text-2xl font-semibold tracking-tight text-white sm:text-3xl">
+          </div>
+          <h2 className="mt-3 max-w-xl font-display text-2xl font-semibold tracking-tight text-white sm:text-3xl">
             {task.title}
           </h2>
-          {task.notes && (
-            <p className="mt-2 max-w-md text-sm text-slate-400">{task.notes}</p>
-          )}
+          {task.notes && <p className="mt-2 max-w-md text-sm text-slate-400">{task.notes}</p>}
 
           <div className="relative mt-8 flex h-64 w-64 items-center justify-center">
             <svg width="256" height="256" className="-rotate-90">
@@ -167,7 +166,7 @@ export function FocusZenModal({
                 cy="128"
                 r={radius}
                 fill="none"
-                stroke="#1E293B"
+                stroke="rgba(255,255,255,0.09)"
                 strokeWidth="8"
               />
               <circle
@@ -197,7 +196,7 @@ export function FocusZenModal({
             <button
               type="button"
               onClick={focusTimer.toggleRunning}
-              className="inline-flex h-11 items-center gap-2 rounded-xl bg-violet-600 px-6 text-sm font-semibold text-white transition-colors hover:bg-violet-500"
+              className="inline-flex h-11 items-center gap-2 rounded-xl bg-[var(--accent)] px-6 text-sm font-semibold text-white transition-colors hover:bg-[var(--accent-hover)]"
             >
               {focusTimer.running ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
               <span>{focusTimer.running ? "Pause" : "Resume Focus"}</span>
@@ -205,7 +204,7 @@ export function FocusZenModal({
             <button
               type="button"
               onClick={() => focusTimer.applyPreset(focusTimer.presetMinutes + 5)}
-              className="inline-flex h-11 items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 px-4 text-xs font-medium text-slate-300 hover:bg-slate-800"
+              className="inline-flex h-11 items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-4 text-xs font-medium text-slate-200 hover:bg-white/10"
               title="Reset with +5 minutes"
             >
               <Plus className="h-3.5 w-3.5" />
@@ -214,7 +213,7 @@ export function FocusZenModal({
             <button
               type="button"
               onClick={() => focusTimer.applyPreset(focusTimer.presetMinutes)}
-              className="flex h-11 w-11 items-center justify-center rounded-xl border border-slate-800 bg-slate-900 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+              className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
               aria-label="Reset timer"
             >
               <RotateCcw className="h-4 w-4" />
@@ -225,7 +224,7 @@ export function FocusZenModal({
                 onUpdateTaskStatus(task.id, "completed");
                 onClose();
               }}
-              className="inline-flex h-11 items-center gap-1.5 rounded-xl border border-emerald-700/70 bg-emerald-950/60 px-4 text-xs font-semibold text-emerald-300 hover:bg-emerald-900/60"
+              className="inline-flex h-11 items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-950/60 px-4 text-xs font-semibold text-emerald-300 hover:bg-emerald-900/60"
             >
               <Check className="h-4 w-4" />
               <span>Complete Task</span>

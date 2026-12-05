@@ -4,8 +4,11 @@ import {
   BarChart2,
   CalendarCheck,
   CheckSquare,
+  Compass,
   CreditCard,
+  Droplets,
   FileText,
+  GitFork,
   Globe,
   Keyboard,
   Moon,
@@ -14,8 +17,10 @@ import {
   Search,
   Server,
   Settings,
+  Smartphone,
   Sparkles,
   SunMoon,
+  Wrench,
   X,
 } from "lucide-react";
 import { useI18n } from "../context/I18nContext";
@@ -40,6 +45,7 @@ interface PaletteItem {
   section: string;
   label: string;
   hint?: string;
+  keywords?: string;
   icon: React.ComponentType<{ className?: string }>;
   onSelect: () => void;
 }
@@ -68,21 +74,69 @@ export function CommandPalette({
   }, [open]);
 
   const allItems = useMemo<PaletteItem[]>(() => {
+    const discoveryEntries: PaletteItem[] = [
+      {
+        id: "disc-solver",
+        section: "Discover Capability",
+        label: "Reality-to-Solution & Problem Rescue",
+        hint: "Untangle stuck projects & root causes in Clarity Studio",
+        keywords: "problem stuck rescue plan bottleneck diagnose clarify fix",
+        icon: Wrench,
+        onSelect: () => onNavigate("clarity"),
+      },
+      {
+        id: "disc-scenarios",
+        section: "Discover Capability",
+        label: "Possibility & Future Scenario Lab",
+        hint: "Explore overlooked options & best/likely/risk trade-offs",
+        keywords: "possibility future decision idea scenario compare option",
+        icon: Compass,
+        onSelect: () => onNavigate("clarity"),
+      },
+      {
+        id: "disc-diagrams",
+        section: "Discover Capability",
+        label: "Interactive Visual Diagram & Knowledge Map",
+        hint: "Generate interactive SVG concept & root-cause maps",
+        keywords: "diagram chart graph map visual svg mindmap connect learn",
+        icon: GitFork,
+        onSelect: () => onNavigate("clarity"),
+      },
+      {
+        id: "disc-wellness",
+        section: "Discover Capability",
+        label: "Wellness Hub: Hydration, Sleep, Meds & Steps",
+        hint: "Track water ml, sleep quality, medications & appointments",
+        keywords: "water hydration sleep rest medication pill doctor appointment steps walk",
+        icon: Droplets,
+        onSelect: () => onNavigate("habits"),
+      },
+      {
+        id: "disc-apk",
+        section: "Discover Capability",
+        label: "Install PWA & Export Android Studio APK",
+        hint: "Offline app install & Capacitor Android Studio build steps",
+        keywords: "apk android mobile install pwa offline capacitor export phone",
+        icon: Smartphone,
+        onSelect: () => onNavigate("platform"),
+      },
+    ];
+
     const navEntries: PaletteItem[] = [
-      { id: "nav-today", section: "Navigate", label: t.nav.today, hint: "Focus & Day Rhythm", icon: CalendarCheck, onSelect: () => onNavigate("today") },
+      { id: "nav-today", section: "Navigate", label: t.nav.today, hint: "Focus, AI Command, Automations & Day Rhythm", icon: CalendarCheck, onSelect: () => onNavigate("today") },
       { id: "nav-tasks", section: "Navigate", label: t.nav.tasks, hint: "Inbox & Focus queues", icon: CheckSquare, onSelect: () => onNavigate("tasks") },
       { id: "nav-notes", section: "Navigate", label: t.nav.notes, hint: "Thoughts & AI distill", icon: FileText, onSelect: () => onNavigate("notes") },
-      { id: "nav-habits", section: "Navigate", label: t.nav.habits, hint: "7-day habits & movement", icon: Repeat, onSelect: () => onNavigate("habits") },
+      { id: "nav-habits", section: "Navigate", label: t.nav.habits, hint: "Wellness Hub, 7-day habits & movement", icon: Repeat, onSelect: () => onNavigate("habits") },
       { id: "nav-subs", section: "Navigate", label: t.nav.subscriptions, hint: "Subscriptions & trims", icon: CreditCard, onSelect: () => onNavigate("subscriptions") },
-      { id: "nav-review", section: "Navigate", label: t.nav.review, hint: "Insights & reflections", icon: BarChart2, onSelect: () => onNavigate("review") },
-      { id: "nav-clarity", section: "Navigate", label: t.nav.clarity, hint: "AI brain-dump triage", icon: Sparkles, onSelect: () => onNavigate("clarity") },
-      { id: "nav-platform", section: "Navigate", label: t.nav.platform, hint: "Account, SQLite sync, Vault & Admin", icon: Server, onSelect: () => onNavigate("platform") },
-      { id: "nav-settings", section: "Navigate", label: t.nav.settings, hint: "Goals, household & backup", icon: Settings, onSelect: () => onNavigate("settings") },
+      { id: "nav-review", section: "Navigate", label: t.nav.review, hint: "Insights, reflections & life timeline", icon: BarChart2, onSelect: () => onNavigate("review") },
+      { id: "nav-clarity", section: "Navigate", label: t.nav.clarity, hint: "Voice AI, Diagrams, Scenarios & Triage", icon: Sparkles, onSelect: () => onNavigate("clarity") },
+      { id: "nav-platform", section: "Navigate", label: t.nav.platform, hint: "Cloud sync, Vault, APK export & Admin", icon: Server, onSelect: () => onNavigate("platform") },
+      { id: "nav-settings", section: "Navigate", label: t.nav.settings, hint: "Voice, language, privacy & backup", icon: Settings, onSelect: () => onNavigate("settings") },
     ];
 
     const actionEntries: PaletteItem[] = [
       { id: "act-capture", section: "Actions", label: t.header.quickCapture, hint: "Cmd/Ctrl + K", icon: Plus, onSelect: onOpenQuickCapture },
-      { id: "act-clarity", section: "Actions", label: t.header.askClarity, hint: "Cmd/Ctrl + J", icon: Sparkles, onSelect: onOpenClarityDrawer },
+      { id: "act-clarity", section: "Actions", label: t.header.askClarity, hint: "Cmd/Ctrl + J · Voice & Files", icon: Sparkles, onSelect: onOpenClarityDrawer },
       { id: "act-winddown", section: "Actions", label: t.today.windDown, hint: "Sweep & reflect", icon: SunMoon, onSelect: onOpenWindDown },
       { id: "act-theme", section: "Actions", label: "Toggle Light / Dark Mode", hint: `Current: ${data.theme}`, icon: Moon, onSelect: onToggleTheme },
       { id: "act-shortcuts", section: "Actions", label: "Keyboard Shortcuts", hint: "Press ?", icon: Keyboard, onSelect: onOpenShortcuts },
@@ -123,7 +177,14 @@ export function CommandPalette({
       onSelect: () => onNavigate("subscriptions"),
     }));
 
-    return [...actionEntries, ...navEntries, ...taskEntries, ...noteEntries, ...subEntries];
+    return [
+      ...actionEntries,
+      ...discoveryEntries,
+      ...navEntries,
+      ...taskEntries,
+      ...noteEntries,
+      ...subEntries,
+    ];
   }, [
     data.tasks,
     data.notes,
@@ -149,6 +210,7 @@ export function CommandPalette({
         (item) =>
           item.label.toLowerCase().includes(q) ||
           (item.hint ?? "").toLowerCase().includes(q) ||
+          (item.keywords ?? "").toLowerCase().includes(q) ||
           item.section.toLowerCase().includes(q)
       )
       .slice(0, 14);
@@ -186,40 +248,40 @@ export function CommandPalette({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/45 px-4 pt-16 backdrop-blur-[2px] sm:pt-24"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/45 px-4 pt-16 backdrop-blur-[3px] sm:pt-24"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-label="Search and command palette"
     >
       <div
-        className="w-full max-w-xl overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
+        className="w-full max-w-xl overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center gap-3 border-b border-slate-200 px-4 py-3 dark:border-slate-800">
-          <Search className="h-4 w-4 shrink-0 text-slate-400" />
+        <div className="flex items-center gap-3 border-b border-[var(--border-hairline)] px-4 py-3.5">
+          <Search className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
           <input
             type="text"
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Jump to view, commitment, note, bill, or action..."
-            className="flex-1 bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none dark:text-slate-100"
+            placeholder="Describe what you need (sleep, diagram, problem, apk, note, bill)..."
+            className="flex-1 bg-transparent text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
           />
           <button
             type="button"
             onClick={onClose}
-            className="flex h-7 w-7 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
+            className="flex h-8 w-8 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
             aria-label="Close search"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="max-h-80 overflow-y-auto py-2">
+        <div className="max-h-80 overflow-y-auto py-1.5">
           {filtered.length === 0 ? (
-            <div className="px-4 py-8 text-center text-xs text-slate-500 dark:text-slate-400">
-              No matching views, actions, or items found.
+            <div className="px-4 py-8 text-center text-xs text-[var(--text-secondary)]">
+              No matching capabilities, views, or items found.
             </div>
           ) : (
             <ul>
@@ -236,24 +298,20 @@ export function CommandPalette({
                         onClose();
                       }}
                       className={`flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors ${
-                        active
-                          ? "bg-slate-100 dark:bg-slate-800"
-                          : "hover:bg-slate-50 dark:hover:bg-slate-800/50"
+                        active ? "bg-[var(--bg-subtle)]" : "hover:bg-[var(--bg-subtle)]/50"
                       }`}
                     >
                       <div className="flex min-w-0 items-center gap-3">
                         <Icon
                           className={`h-4 w-4 shrink-0 ${
-                            active
-                              ? "text-violet-600 dark:text-violet-400"
-                              : "text-slate-400 dark:text-slate-500"
+                            active ? "text-[var(--accent-ink)]" : "text-[var(--text-muted)]"
                           }`}
                         />
                         <div className="min-w-0">
-                          <div className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">
+                          <div className="truncate text-sm font-medium text-[var(--text-primary)]">
                             {item.label}
                           </div>
-                          <div className="truncate text-xs text-slate-500 dark:text-slate-400">
+                          <div className="truncate text-xs text-[var(--text-secondary)]">
                             {item.section}
                             {item.hint ? ` · ${item.hint}` : ""}
                           </div>
@@ -261,7 +319,7 @@ export function CommandPalette({
                       </div>
                       <ArrowRight
                         className={`h-3.5 w-3.5 shrink-0 ${
-                          active ? "text-slate-600 dark:text-slate-300" : "text-transparent"
+                          active ? "text-[var(--text-primary)]" : "text-transparent"
                         }`}
                       />
                     </button>
@@ -272,7 +330,7 @@ export function CommandPalette({
           )}
         </div>
 
-        <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-4 py-2 text-[11px] text-slate-500 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-400">
+        <div className="flex items-center justify-between border-t border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-4 py-2 text-[11px] text-[var(--text-secondary)]">
           <span>Use ↑ ↓ to navigate · Enter to open</span>
           <span className="font-mono">Esc to close</span>
         </div>

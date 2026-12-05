@@ -31,23 +31,23 @@ export function LanguageSwitcher({ compact = false }: { compact?: boolean }) {
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 whitespace-nowrap transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+        className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] whitespace-nowrap transition-colors hover:bg-[var(--bg-subtle)]"
         aria-label={t.header.languageLabel}
         aria-expanded={open}
         title={t.header.languageLabel}
       >
-        <Globe className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" />
+        <Globe className="h-3.5 w-3.5 text-[var(--accent-ink)]" />
         <span className="font-mono text-[11px] font-semibold">{shortCode}</span>
-        {!compact && <ChevronDown className="h-3 w-3 text-slate-400" />}
+        {!compact && <ChevronDown className="h-3 w-3 text-[var(--text-muted)]" />}
       </button>
 
       {open && (
         <div
           role="menu"
           aria-label={t.header.languageLabel}
-          className="absolute right-0 z-50 mt-2 w-48 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl dark:border-slate-800 dark:bg-[#0B1120]"
+          className="absolute right-0 z-50 mt-2 max-h-80 w-56 overflow-y-auto rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] py-1.5 shadow-2xl"
         >
-          <div className="border-b border-slate-100 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:border-slate-800">
+          <div className="border-b border-[var(--border-hairline)] px-3.5 py-2 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
             {t.header.languageLabel}
           </div>
           {LANGUAGE_OPTIONS.map((opt) => {
@@ -62,21 +62,21 @@ export function LanguageSwitcher({ compact = false }: { compact?: boolean }) {
                   setLanguage(opt.code);
                   setOpen(false);
                 }}
-                className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs transition-colors ${
+                className={`flex w-full items-center justify-between px-3.5 py-2 text-left text-xs transition-colors ${
                   active
-                    ? "bg-violet-50 font-semibold text-violet-800 dark:bg-violet-950/50 dark:text-violet-300"
-                    : "text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800/70"
+                    ? "bg-[var(--accent-soft)] font-semibold text-[var(--accent-ink)]"
+                    : "text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
                 }`}
               >
                 <div className="min-w-0">
                   <div className="truncate">{opt.nativeName}</div>
                   {opt.nativeName !== opt.label && (
-                    <div className="text-[10px] text-slate-400">{opt.label}</div>
+                    <div className="text-[10px] text-[var(--text-muted)]">{opt.label}</div>
                   )}
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <span className="font-mono text-[10px] text-slate-400">{opt.shortCode}</span>
-                  {active && <Check className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" />}
+                  <span className="font-mono text-[10px] text-[var(--text-muted)]">{opt.shortCode}</span>
+                  {active && <Check className="h-3.5 w-3.5 text-[var(--accent-ink)]" />}
                 </div>
               </button>
             );

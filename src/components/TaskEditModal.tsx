@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
-import { X } from "lucide-react";
+import { Pencil, Trash2 } from "lucide-react";
 import type { ItemScope, LifeDomain, TaskItem, TaskStatus } from "../types";
+import { ModalShell } from "./ui/OnelessPrimitives";
 
 interface TaskEditModalProps {
   task: TaskItem | null;
@@ -12,7 +13,13 @@ interface TaskEditModalProps {
 
 const DOMAINS: LifeDomain[] = ["Work", "Personal", "Health", "Home", "Finance"];
 
-export function TaskEditModal({ task, householdMembers, onClose, onSave, onDelete }: TaskEditModalProps) {
+export function TaskEditModal({
+  task,
+  householdMembers,
+  onClose,
+  onSave,
+  onDelete,
+}: TaskEditModalProps) {
   const [title, setTitle] = useState("");
   const [notes, setNotes] = useState("");
   const [domain, setDomain] = useState<LifeDomain>("Personal");
@@ -35,20 +42,9 @@ export function TaskEditModal({ task, householdMembers, onClose, onSave, onDelet
     }
   }, [task]);
 
-  useEffect(() => {
-    if (!task) return;
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", handleKey);
-    return () => window.removeEventListener("keydown", handleKey);
-  }, [task, onClose]);
-
-  if (!task) return null;
-
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim()) return;
+    if (!task || !title.trim()) return;
     onSave(task.id, {
       title: title.trim(),
       notes: notes.trim() || undefined,
@@ -63,34 +59,20 @@ export function TaskEditModal({ task, householdMembers, onClose, onSave, onDelet
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-[2px]"
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="edit-task-title"
+    <ModalShell
+      open={Boolean(task)}
+      onClose={onClose}
+      title="Edit Commitment"
+      icon={<Pencil className="h-4 w-4" />}
+      maxWidth="max-w-lg"
     >
-      <div
-        className="w-full max-w-lg rounded-xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-slate-900"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between border-b border-slate-200 pb-4 dark:border-slate-800">
-          <h2 id="edit-task-title" className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            Edit Commitment
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
-            aria-label="Close edit dialog"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+      {task && (
+        <form onSubmit={handleSubmit} className="space-y-4 p-6">
           <div>
-            <label htmlFor="edit-title" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+            <label
+              htmlFor="edit-title"
+              className="block text-xs font-medium text-[var(--text-secondary)]"
+            >
               Title
             </label>
             <input
@@ -99,20 +81,23 @@ export function TaskEditModal({ task, householdMembers, onClose, onSave, onDelet
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              className="mt-1.5 w-full rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm text-slate-900 focus:border-slate-900 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              className="oneless-input mt-1.5 h-10 w-full px-3.5 text-sm"
             />
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
-              <label htmlFor="edit-domain" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+              <label
+                htmlFor="edit-domain"
+                className="block text-xs font-medium text-[var(--text-secondary)]"
+              >
                 Life Area
               </label>
               <select
                 id="edit-domain"
                 value={domain}
                 onChange={(e) => setDomain(e.target.value as LifeDomain)}
-                className="mt-1.5 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                className="oneless-input mt-1.5 h-10 w-full px-3 text-sm"
               >
                 {DOMAINS.map((d) => (
                   <option key={d} value={d}>
@@ -123,7 +108,10 @@ export function TaskEditModal({ task, householdMembers, onClose, onSave, onDelet
             </div>
 
             <div>
-              <label htmlFor="edit-estimate" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+              <label
+                htmlFor="edit-estimate"
+                className="block text-xs font-medium text-[var(--text-secondary)]"
+              >
                 Estimate (min)
               </label>
               <input
@@ -134,12 +122,15 @@ export function TaskEditModal({ task, householdMembers, onClose, onSave, onDelet
                 step={5}
                 value={estimateMinutes}
                 onChange={(e) => setEstimateMinutes(Number(e.target.value) || 25)}
-                className="mt-1.5 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm tabular-nums text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                className="oneless-input mt-1.5 h-10 w-full px-3 font-mono text-sm tabular-nums"
               />
             </div>
 
             <div>
-              <label htmlFor="edit-due" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+              <label
+                htmlFor="edit-due"
+                className="block text-xs font-medium text-[var(--text-secondary)]"
+              >
                 Due Date
               </label>
               <input
@@ -147,21 +138,24 @@ export function TaskEditModal({ task, householdMembers, onClose, onSave, onDelet
                 type="date"
                 value={dueDate}
                 onChange={(e) => setDueDate(e.target.value)}
-                className="mt-1.5 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm tabular-nums text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                className="oneless-input mt-1.5 h-10 w-full px-3 font-mono text-sm tabular-nums"
               />
             </div>
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
-              <label htmlFor="edit-status" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+              <label
+                htmlFor="edit-status"
+                className="block text-xs font-medium text-[var(--text-secondary)]"
+              >
                 Queue
               </label>
               <select
                 id="edit-status"
                 value={status}
                 onChange={(e) => setStatus(e.target.value as TaskStatus)}
-                className="mt-1.5 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                className="oneless-input mt-1.5 h-10 w-full px-3 text-sm"
               >
                 <option value="focus">Today</option>
                 <option value="inbox">Inbox</option>
@@ -172,14 +166,17 @@ export function TaskEditModal({ task, householdMembers, onClose, onSave, onDelet
             </div>
 
             <div>
-              <label htmlFor="edit-scope" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+              <label
+                htmlFor="edit-scope"
+                className="block text-xs font-medium text-[var(--text-secondary)]"
+              >
                 Scope
               </label>
               <select
                 id="edit-scope"
                 value={scope}
                 onChange={(e) => setScope(e.target.value as ItemScope)}
-                className="mt-1.5 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                className="oneless-input mt-1.5 h-10 w-full px-3 text-sm"
               >
                 <option value="personal">Personal</option>
                 <option value="household">Household</option>
@@ -187,7 +184,10 @@ export function TaskEditModal({ task, householdMembers, onClose, onSave, onDelet
             </div>
 
             <div>
-              <label htmlFor="edit-assignee" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+              <label
+                htmlFor="edit-assignee"
+                className="block text-xs font-medium text-[var(--text-secondary)]"
+              >
                 Owner
               </label>
               <select
@@ -195,7 +195,7 @@ export function TaskEditModal({ task, householdMembers, onClose, onSave, onDelet
                 value={assignee}
                 onChange={(e) => setAssignee(e.target.value)}
                 disabled={scope === "personal"}
-                className="mt-1.5 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                className="oneless-input mt-1.5 h-10 w-full px-3 text-sm disabled:opacity-60"
               >
                 {Array.from(new Set([...householdMembers, assignee])).map((m) => (
                   <option key={m} value={m}>
@@ -207,7 +207,10 @@ export function TaskEditModal({ task, householdMembers, onClose, onSave, onDelet
           </div>
 
           <div>
-            <label htmlFor="edit-notes" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+            <label
+              htmlFor="edit-notes"
+              className="block text-xs font-medium text-[var(--text-secondary)]"
+            >
               Notes
             </label>
             <textarea
@@ -216,39 +219,40 @@ export function TaskEditModal({ task, householdMembers, onClose, onSave, onDelet
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Optional context or next step..."
-              className="mt-1.5 w-full rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              className="oneless-input mt-1.5 w-full px-3.5 py-2 text-sm"
             />
           </div>
 
-          <div className="flex items-center justify-between border-t border-slate-200 pt-4 dark:border-slate-800">
+          <div className="flex items-center justify-between border-t border-[var(--border-hairline)] pt-4">
             <button
               type="button"
               onClick={() => {
                 onDelete(task.id);
                 onClose();
               }}
-              className="rounded-lg px-3 py-2 text-xs font-medium text-red-600 transition-colors hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl px-3 text-xs font-medium text-red-600 transition-colors hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
             >
-              Delete Commitment
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>Delete Commitment</span>
             </button>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-lg px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
+                className="h-10 rounded-xl px-4 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="rounded-lg bg-slate-900 px-5 py-2 text-xs font-medium text-white hover:bg-slate-800 dark:bg-violet-600 dark:hover:bg-violet-500"
+                className="h-10 rounded-xl bg-[var(--accent)] px-5 text-xs font-medium text-white transition-colors hover:bg-[var(--accent-hover)]"
               >
                 Save Changes
               </button>
             </div>
           </div>
         </form>
-      </div>
-    </div>
+      )}
+    </ModalShell>
   );
 }

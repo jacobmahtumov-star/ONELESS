@@ -8,24 +8,31 @@ import {
   Check,
   Clock,
   Maximize2,
+  Mic,
+  MicOff,
   Moon,
   Pause,
   Pin,
   Play,
   Plus,
   RotateCcw,
+  Send,
   Sparkles,
   Trash2,
   Wind,
   X,
+  Zap,
 } from "lucide-react";
+import { useSharedAiChat } from "../context/AiChatContext";
 import { useI18n } from "../context/I18nContext";
-import { getWeekDates, toIsoDate } from "../data/seed";
+import { createDefaultAutomations, getWeekDates, toIsoDate } from "../data/seed";
 import { formatClock, playSoftChime, type FocusTimerController } from "../hooks/useFocusTimer";
-import { runDailyBriefAi } from "../lib/aiClient";
+import { useVoiceAssistant } from "../hooks/useVoiceAssistant";
+import { generateWorkflowAi, runDailyBriefAi } from "../lib/aiClient";
 import { computeClarityScore } from "../lib/clarityScore";
 import type {
   ActiveView,
+  AutomationRule,
   DailyBriefResult,
   ItemScope,
   LifeDomain,
@@ -36,6 +43,13 @@ import type {
 import { AiThinkingIndicator } from "./AiProse";
 import { FocusZenModal } from "./FocusZenModal";
 import { StepCounterCard } from "./StepCounterCard";
+import {
+  EmptyState,
+  MetaLine,
+  SectionHeader,
+  SectionSurface,
+  SegmentedSwitch,
+} from "./ui/OnelessPrimitives";
 
 interface TodayViewProps {
   data: WorkspaceData;
@@ -59,6 +73,12 @@ interface TodayViewProps {
   onSetDailyStepGoal: (goal: number) => void;
   onOpenWindDown: () => void;
   onNavigate: (view: ActiveView) => void;
+  onOpenClarityDrawer?: () => void;
+  onToggleProactiveIntelligence?: (enabled: boolean) => void;
+  onAddAutomation?: (input: Omit<AutomationRule, "id">) => void;
+  onToggleAutomation?: (id: string) => void;
+  onRecordAutomationRun?: (id: string, summary: string) => void;
+  onDeleteAutomation?: (id: string) => void;
 }
 
 const DOMAINS: LifeDomain[] = ["Work", "Personal", "Health", "Home", "Finance"];
@@ -98,8 +118,28 @@ export function TodayView({
   onSetDailyStepGoal,
   onOpenWindDown,
   onNavigate,
+  onOpenClarityDrawer,
+  onToggleProactiveIntelligence,
+  onAddAutomation,
+  onToggleAutomation,
+  onRecordAutomationRun,
+  onDeleteAutomation,
 }: TodayViewProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const { sendMessage, isBusy: aiBusy } = useSharedAiChat();
+  const [commandInput, setCommandInput] = useState("");
+  const voice = useVoiceAssistant({
+    locale,
+    preferences: data.voicePreferences ?? {
+      voiceName: "Kore",
+      speechRate: 1.0,
+      autoSpeak: false,
+      useCloudTts: true,
+    },
+    onTranscriptCommit: (spoken) => {
+      setCommandInput((prev) => (prev ? `${prev} ${spoken}` : spoken));
+    },
+  });
   const todayIso = toIsoDate(new Date());
   const week = getWeekDates(new Date(), data.weekStart);
   const weekIsoSet = new Set(week.map((w) => w.iso));
@@ -113,7 +153,6 @@ export function TodayView({
   const pinnedNotes = data.notes.filter((n) => n.pinned).slice(0, 3);
   const deepMinutesToday = data.focusMinutesToday?.[todayIso] ?? 0;
 
-  // Compute scheduled minutes + block overlap conflicts + free waking margin (16h waking day = 960m)
   const blockInsights = useMemo(() => {
     const overlapIds = new Set<string>();
     const intervals = todayBlocks.map((b) => ({
@@ -159,23 +198,26 @@ export function TodayView({
   const [quickFocusMinutes, setQuickFocusMinutes] = useState<number>(30);
   const [quickFocusScope, setQuickFocusScope] = useState<ItemScope>("personal");
 
-  // Daily Brief AI state
   const [brief, setBrief] = useState<DailyBriefResult | null>(null);
   const [briefLoading, setBriefLoading] = useState(false);
   const [briefError, setBriefError] = useState<string | null>(null);
 
-  // Focus timer / breathing tab
   const [sessionTab, setSessionTab] = useState<"timer" | "breathe">("timer");
   const [breathRunning, setBreathRunning] = useState(false);
   const [breathElapsed, setBreathElapsed] = useState(0);
 
-  // Add time block inline state
   const [showBlockForm, setShowBlockForm] = useState(false);
   const [blockTitle, setBlockTitle] = useState("");
   const [blockStart, setBlockStart] = useState("14:00");
   const [blockEnd, setBlockEnd] = useState("15:00");
   const [blockDomain, setBlockDomain] = useState<LifeDomain>("Work");
   const [zenOpen, setZenOpen] = useState(false);
+
+  const [showAutoBuilder, setShowAutoBuilder] = useState(false);
+  const [autoPrompt, setAutoPrompt] = useState("");
+  const [autoLoading, setAutoLoading] = useState(false);
+  const [autoError, setAutoError] = useState<string | null>(null);
+  const [expandedRuleHistory, setExpandedRuleHistory] = useState<Record<string, boolean>>({});
 
   const clarityReport = useMemo(() => computeClarityScore(data), [data]);
 
@@ -257,122 +299,226 @@ export function TodayView({
 
   return (
     <div className="space-y-6">
-      {/* Intention + AI Brief Header */}
-      <section className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0 flex-1">
-            <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              {greeting}, {data.userName} · {t.today.intentionPrompt}
-            </div>
-            <input
-              id="daily-intention"
-              type="text"
-              value={data.dailyIntention}
-              onChange={(e) => onSetDailyIntention(e.target.value)}
-              placeholder={t.today.intentionPlaceholder}
-              aria-label={t.today.intentionPrompt}
-              className="mt-1.5 w-full border-0 bg-transparent p-0 font-display text-lg font-semibold tracking-tight text-slate-900 placeholder:text-slate-400 focus:outline-none dark:text-slate-100"
-            />
-            {!data.dailyIntention.trim() && (
-              <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                <span className="text-[11px] text-slate-400">{t.today.quickStarters}</span>
-                {INTENTION_STARTERS.map((starter) => (
-                  <button
-                    key={starter}
-                    type="button"
-                    onClick={() => onSetDailyIntention(starter)}
-                    className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-                  >
-                    {starter}
-                  </button>
-                ))}
+      {/* Architectural Daily Command Hero: Intention, Brief, and AI Command Bar */}
+      <SectionSurface className="overflow-hidden">
+        <div className="p-5 sm:p-6">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="min-w-0 flex-1">
+              <div className="text-xs font-medium text-[var(--text-secondary)]">
+                {greeting}, {data.userName} · {t.today.intentionPrompt}
               </div>
-            )}
+              <input
+                id="daily-intention"
+                type="text"
+                value={data.dailyIntention}
+                onChange={(e) => onSetDailyIntention(e.target.value)}
+                placeholder={t.today.intentionPlaceholder}
+                aria-label={t.today.intentionPrompt}
+                className="mt-1.5 w-full border-0 bg-transparent p-0 font-display text-xl font-semibold tracking-tight text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none sm:text-2xl"
+              />
+              {!data.dailyIntention.trim() && (
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-medium text-[var(--text-muted)]">
+                    {t.today.quickStarters}
+                  </span>
+                  {INTENTION_STARTERS.map((starter) => (
+                    <button
+                      key={starter}
+                      type="button"
+                      onClick={() => onSetDailyIntention(starter)}
+                      className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                    >
+                      {starter}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={onOpenWindDown}
+                className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 text-xs font-medium text-[var(--text-primary)] whitespace-nowrap transition-colors hover:bg-[var(--bg-subtle)]"
+              >
+                <Moon className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                <span>{t.today.windDown}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleGenerateBrief()}
+                disabled={briefLoading}
+                className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-[var(--accent-soft)] px-4 text-xs font-semibold text-[var(--accent-ink)] whitespace-nowrap transition-colors hover:brightness-95 disabled:opacity-60"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>
+                  {briefLoading
+                    ? t.today.preparingBrief
+                    : brief
+                      ? t.today.refreshBrief
+                      : t.today.dailyBrief}
+                </span>
+              </button>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={onOpenWindDown}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 whitespace-nowrap transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+          {briefLoading && (
+            <div className="mt-4 border-t border-[var(--border-hairline)] pt-4">
+              <AiThinkingIndicator label="Reading your focus slots, time blocks, and steps..." />
+            </div>
+          )}
+
+          {briefError && (
+            <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
+              {briefError}
+            </div>
+          )}
+
+          {brief && !briefLoading && (
+            <motion.div
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+              className="mt-5 border-t border-[var(--border-hairline)] pt-4"
             >
-              <Moon className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
-              <span>{t.today.windDown}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleGenerateBrief()}
-              disabled={briefLoading}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-medium text-slate-800 whitespace-nowrap transition-colors hover:bg-slate-100 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
-            >
-              <Sparkles className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" />
-              <span>{briefLoading ? t.today.preparingBrief : brief ? t.today.refreshBrief : t.today.dailyBrief}</span>
-            </button>
-          </div>
+              <div className="flex items-start justify-between gap-3">
+                <div className="font-display text-sm font-semibold text-[var(--text-primary)]">
+                  {brief.headline}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setBrief(null)}
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                  aria-label="Dismiss brief"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
+                {brief.guidance}
+              </p>
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+                <MetaLine
+                  items={[
+                    <>
+                      <strong className="font-medium text-[var(--text-primary)]">First anchor:</strong>{" "}
+                      {brief.topAnchor}
+                    </>,
+                    <>
+                      <strong className="font-medium text-[var(--text-primary)]">Simplify:</strong>{" "}
+                      {brief.simplificationTip}
+                    </>,
+                  ]}
+                />
+                <button
+                  type="button"
+                  onClick={() => onSetDailyIntention(brief.topAnchor)}
+                  className="shrink-0 text-xs font-medium text-[var(--accent-ink)] hover:underline"
+                >
+                  Set anchor as intention
+                </button>
+              </div>
+            </motion.div>
+          )}
         </div>
 
-        {briefLoading && (
-          <div className="mt-4 border-t border-slate-200 pt-4 dark:border-slate-800">
-            <AiThinkingIndicator label="Reading your focus slots, time blocks, and steps..." />
+        {/* Integrated Clarity Command & Voice Strip */}
+        <div className="border-t border-[var(--border-hairline)] bg-[var(--bg-subtle)]/55 px-5 py-4 sm:px-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-3.5 w-3.5 text-[var(--accent-ink)]" />
+              <span className="text-xs font-semibold text-[var(--text-primary)]">
+                {t.today.commandPrompt}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              {[
+                {
+                  label: "Rescue overloaded day",
+                  prompt: "Audit my focus tasks and day rhythm right now and build a calm realistic plan.",
+                },
+                {
+                  label: "Discover possibilities",
+                  prompt: "What overlooked possibilities or schedule improvements do you spot in my workspace?",
+                },
+                {
+                  label: "Check bills & wellness",
+                  prompt: "Summarize my upcoming bill renewals alongside my hydration, sleep, and step pace.",
+                },
+              ].map((chip) => (
+                <button
+                  key={chip.label}
+                  type="button"
+                  disabled={aiBusy}
+                  onClick={() => {
+                    void sendMessage(chip.prompt, undefined, { studioMode: "chat", proposeActions: true });
+                    if (onOpenClarityDrawer) onOpenClarityDrawer();
+                    else onNavigate("clarity");
+                  }}
+                  className="text-[11px] font-medium text-[var(--accent-ink)] transition-colors hover:underline disabled:opacity-50"
+                >
+                  {chip.label}
+                </button>
+              ))}
+            </div>
           </div>
-        )}
 
-        {briefError && (
-          <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-800 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300">
-            {briefError}
-          </div>
-        )}
-
-        {brief && !briefLoading && (
-          <motion.div
-            initial={{ opacity: 0, y: 4 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-            className="mt-4 border-t border-slate-200 pt-4 dark:border-slate-800"
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const q = commandInput.trim();
+              if (!q || aiBusy) return;
+              setCommandInput("");
+              void sendMessage(q, undefined, { studioMode: "chat", proposeActions: true });
+              if (onOpenClarityDrawer) onOpenClarityDrawer();
+              else onNavigate("clarity");
+            }}
+            className="mt-3 flex items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 focus-within:border-[var(--accent)]"
           >
-            <div className="flex items-start justify-between gap-3">
-              <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                {brief.headline}
-              </div>
-              <button
-                type="button"
-                onClick={() => setBrief(null)}
-                className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
-                aria-label="Dismiss brief"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-            <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-              {brief.guidance}
-            </p>
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
-                <span>
-                  <strong className="font-medium text-slate-800 dark:text-slate-200">First anchor:</strong>{" "}
-                  {brief.topAnchor}
-                </span>
-                <span aria-hidden="true">·</span>
-                <span>
-                  <strong className="font-medium text-slate-800 dark:text-slate-200">Simplify:</strong>{" "}
-                  {brief.simplificationTip}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => onSetDailyIntention(brief.topAnchor)}
-                className="shrink-0 text-xs font-medium text-violet-700 hover:underline dark:text-violet-400"
-              >
-                Set anchor as intention
-              </button>
-            </div>
-          </motion.div>
-        )}
-      </section>
+            <button
+              type="button"
+              onClick={() => void voice.startListening()}
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                voice.listening
+                  ? "bg-rose-500/15 text-rose-600 dark:text-rose-400"
+                  : "text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+              }`}
+              title={voice.listening ? "Stop voice input" : t.clarity.listenVoice}
+              aria-label="Speak command"
+            >
+              {voice.listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+            </button>
+            <input
+              type="text"
+              value={commandInput}
+              onChange={(e) => setCommandInput(e.target.value)}
+              placeholder={
+                voice.listening
+                  ? voice.interimText || t.clarity.listening
+                  : voice.transcribing
+                    ? "Transcribing speech..."
+                    : t.today.commandPlaceholder
+              }
+              className="min-w-0 flex-1 bg-transparent py-1.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={!commandInput.trim() || aiBusy}
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3.5 text-xs font-medium text-white whitespace-nowrap transition-colors hover:bg-[var(--accent-hover)] disabled:opacity-45"
+            >
+              <Send className="h-3.5 w-3.5" />
+              <span>{t.clarity.send}</span>
+            </button>
+          </form>
+          {voice.micError && (
+            <p className="mt-2 text-xs text-rose-600 dark:text-rose-400">{voice.micError}</p>
+          )}
+        </div>
+      </SectionSurface>
 
-      {/* ONELESS Clarity Score & 5-Axis Life Balance */}
-      <section className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+      {/* Unified Clarity Index & Daily Telemetry Strip */}
+      <SectionSurface className="overflow-hidden">
+        <div className="flex flex-col gap-5 p-5 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex items-center gap-4">
             <div className="relative flex h-16 w-16 shrink-0 items-center justify-center">
               <svg width="64" height="64" className="-rotate-90">
@@ -383,7 +529,7 @@ export function TodayView({
                   fill="none"
                   stroke="currentColor"
                   strokeWidth="5"
-                  className="text-slate-100 dark:text-slate-800"
+                  className="text-[var(--bg-subtle)]"
                 />
                 <circle
                   cx="32"
@@ -397,52 +543,52 @@ export function TodayView({
                   strokeDashoffset={
                     2 * Math.PI * 26 - (clarityReport.overall / 100) * (2 * Math.PI * 26)
                   }
-                  className="text-violet-600 transition-all duration-500 dark:text-violet-400"
+                  className="text-[var(--accent)] transition-all duration-500"
                 />
               </svg>
-              <span className="absolute font-mono text-base font-bold tabular-nums text-slate-900 dark:text-slate-100">
+              <span className="absolute font-mono text-base font-bold tabular-nums text-[var(--text-primary)]">
                 {clarityReport.overall}
               </span>
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
                   {t.today.clarityIndex}
                 </span>
-                <span className="rounded bg-violet-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-violet-700 dark:bg-violet-950/60 dark:text-violet-300">
-                  {clarityReport.grade}
+                <span className="font-mono text-xs font-semibold text-[var(--accent-ink)]">
+                  · {clarityReport.grade}
                 </span>
               </div>
-              <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+              <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
                 {clarityReport.summary}
               </p>
             </div>
           </div>
 
-          <div className="grid flex-1 grid-cols-2 gap-2.5 sm:grid-cols-5 lg:max-w-2xl">
+          <div className="grid flex-1 grid-cols-2 gap-3 sm:grid-cols-5 lg:max-w-2xl">
             {clarityReport.axes.map((axis) => (
               <button
                 key={axis.id}
                 type="button"
                 onClick={() => onNavigate(axis.targetView)}
-                className="rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 text-left transition-colors hover:border-violet-300 hover:bg-white dark:border-slate-800 dark:bg-slate-950/60 dark:hover:border-violet-700 dark:hover:bg-slate-800/70"
+                className="rounded-xl bg-[var(--bg-subtle)]/75 px-3 py-2.5 text-left transition-colors hover:bg-[var(--bg-subtle)]"
                 title={axis.detail}
               >
                 <div className="flex items-center justify-between gap-1">
-                  <span className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  <span className="truncate text-[11px] font-medium text-[var(--text-secondary)]">
                     {axis.label}
                   </span>
-                  <span className="font-mono text-xs font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                  <span className="font-mono text-xs font-semibold tabular-nums text-[var(--text-primary)]">
                     {axis.score}
                   </span>
                 </div>
-                <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+                <div className="mt-2 h-1 overflow-hidden rounded-full bg-[var(--bg-surface)]">
                   <div
                     className={`h-full rounded-full transition-all duration-300 ${
                       axis.score >= 80
                         ? "bg-emerald-600 dark:bg-emerald-500"
                         : axis.score >= 60
-                          ? "bg-violet-600 dark:bg-violet-500"
+                          ? "bg-[var(--accent)]"
                           : "bg-amber-600 dark:bg-amber-500"
                     }`}
                     style={{ width: `${axis.score}%` }}
@@ -452,125 +598,123 @@ export function TodayView({
             ))}
           </div>
         </div>
-      </section>
 
-      {/* Top Summary Strip */}
-      <section className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">{t.today.dailyFocusCap}</div>
-          <div className="mt-1.5 flex items-baseline gap-2">
-            <span className="font-mono text-2xl font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-              {focusTasks.length} / {data.dailyFocusLimit}
-            </span>
-            <span className="text-xs text-slate-500 dark:text-slate-400">{t.today.slots}</span>
+        {/* Hairline 4-Column Metric Strip */}
+        <div className="grid grid-cols-2 border-t border-[var(--border-hairline)] sm:grid-cols-4 sm:divide-x sm:divide-[var(--border-hairline)]">
+          <div className="p-4 sm:px-5">
+            <div className="text-[11px] font-medium text-[var(--text-secondary)]">
+              {t.today.dailyFocusCap}
+            </div>
+            <div className="mt-1.5 flex items-baseline gap-2">
+              <span className="font-mono text-2xl font-semibold tabular-nums text-[var(--text-primary)]">
+                {focusTasks.length} / {data.dailyFocusLimit}
+              </span>
+              <span className="text-xs text-[var(--text-muted)]">{t.today.slots}</span>
+            </div>
+            <div className="mt-3 h-1 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
+              <div
+                className={`h-full rounded-full transition-all duration-200 ${
+                  focusTasks.length > data.dailyFocusLimit ? "bg-amber-600" : "bg-[var(--accent)]"
+                }`}
+                style={{ width: `${focusCapacityRatio}%` }}
+              />
+            </div>
           </div>
-          <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-            <div
-              className={`h-full transition-all duration-200 ${
-                focusTasks.length > data.dailyFocusLimit
-                  ? "bg-amber-600"
-                  : "bg-slate-900 dark:bg-violet-500"
-              }`}
-              style={{ width: `${focusCapacityRatio}%` }}
-            />
+
+          <div className="border-l border-[var(--border-hairline)] p-4 sm:border-l-0 sm:px-5">
+            <div className="text-[11px] font-medium text-[var(--text-secondary)]">
+              {t.today.plannedFocusTime}
+            </div>
+            <div className="mt-1.5 flex items-baseline gap-2">
+              <span className="font-mono text-2xl font-semibold tabular-nums text-[var(--text-primary)]">
+                {committedHours}h
+              </span>
+              <span className="font-mono text-xs tabular-nums text-[var(--text-muted)]">
+                ({committedMinutes} min)
+              </span>
+            </div>
+            <div className="mt-2 font-mono text-xs tabular-nums text-[var(--text-secondary)]">
+              {blockInsights.openMarginHours}h {t.today.openMargin}
+            </div>
+          </div>
+
+          <div className="border-t border-[var(--border-hairline)] p-4 sm:border-t-0 sm:px-5">
+            <div className="text-[11px] font-medium text-[var(--text-secondary)]">
+              {t.today.completedToday}
+            </div>
+            <div className="mt-1.5 flex items-baseline gap-2">
+              <span className="font-mono text-2xl font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
+                {completedToday.length}
+              </span>
+              <span className="text-xs text-[var(--text-secondary)]">
+                {deepMinutesToday > 0 ? `· ${deepMinutesToday}m deep focus` : "finished"}
+              </span>
+            </div>
+            <div className="mt-2 text-xs text-[var(--text-muted)]">
+              {droppedCount} {t.today.intentionallyDropped}
+            </div>
+          </div>
+
+          <div className="border-t border-l border-[var(--border-hairline)] p-4 sm:border-t-0 sm:border-l-0 sm:px-5">
+            <div className="text-[11px] font-medium text-[var(--text-secondary)]">
+              {t.today.inboxTriage}
+            </div>
+            <div className="mt-1.5 flex items-baseline gap-2">
+              <span className="font-mono text-2xl font-semibold tabular-nums text-[var(--text-primary)]">
+                {inboxTasks.length}
+              </span>
+              <span className="text-xs text-[var(--text-muted)]">{t.today.waiting}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate("clarity")}
+              className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-[var(--accent-ink)] transition-colors hover:underline"
+            >
+              <span>{t.today.triageAction}</span>
+              <ArrowUpRight className="h-3.5 w-3.5" />
+            </button>
           </div>
         </div>
-
-        <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">{t.today.plannedFocusTime}</div>
-          <div className="mt-1.5 flex items-baseline gap-2">
-            <span className="font-mono text-2xl font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-              {committedHours}h
-            </span>
-            <span className="font-mono text-xs tabular-nums text-slate-500 dark:text-slate-400">
-              ({committedMinutes} min)
-            </span>
-          </div>
-          <div className="mt-2 font-mono text-xs tabular-nums text-slate-500 dark:text-slate-400">
-            {blockInsights.openMarginHours}h {t.today.openMargin}
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">{t.today.completedToday}</div>
-          <div className="mt-1.5 flex items-baseline gap-2">
-            <span className="font-mono text-2xl font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
-              {completedToday.length}
-            </span>
-            <span className="text-xs text-slate-500 dark:text-slate-400">
-              {deepMinutesToday > 0 ? `· ${deepMinutesToday}m deep focus` : "finished"}
-            </span>
-          </div>
-          <div className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-            {droppedCount} {t.today.intentionallyDropped}
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">{t.today.inboxTriage}</div>
-          <div className="mt-1.5 flex items-baseline gap-2">
-            <span className="font-mono text-2xl font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-              {inboxTasks.length}
-            </span>
-            <span className="text-xs text-slate-500 dark:text-slate-400">{t.today.waiting}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigate("clarity")}
-            className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-violet-700 transition-colors hover:text-violet-800 dark:text-violet-400 dark:hover:text-violet-300"
-          >
-            <span>{t.today.triageAction}</span>
-            <ArrowUpRight className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      </section>
+      </SectionSurface>
 
       {/* Two-Column Core Workspace */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
         {/* Left: Essential Focus List + Focus Session Timer + Inbox */}
         <div className="space-y-6 xl:col-span-7">
-          <div className="rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
-              <div>
-                <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                  {t.today.essentialFocus}
-                </h2>
-                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                  {t.today.essentialSub} {data.dailyFocusLimit}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => onNavigate("tasks")}
-                className="text-xs font-medium text-slate-600 whitespace-nowrap transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
-              >
-                {t.today.allCommitments}
-              </button>
-            </div>
+          <SectionSurface>
+            <SectionHeader
+              title={t.today.essentialFocus}
+              subtitle={`${t.today.essentialSub} ${data.dailyFocusLimit}`}
+              action={
+                <button
+                  type="button"
+                  onClick={() => onNavigate("tasks")}
+                  className="text-xs font-medium text-[var(--accent-ink)] whitespace-nowrap hover:underline"
+                >
+                  {t.today.allCommitments}
+                </button>
+              }
+            />
 
             {focusTasks.length === 0 ? (
-              <div className="px-6 py-10 text-center">
-                <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
-                  {t.today.noFocusTitle}
-                </p>
-                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                  {t.today.essentialSub} {data.dailyFocusLimit}
-                </p>
-              </div>
+              <EmptyState
+                title={t.today.noFocusTitle}
+                description={`${t.today.essentialSub} ${data.dailyFocusLimit}`}
+              />
             ) : (
-              <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+              <ul className="divide-y divide-[var(--border-hairline)]">
                 {focusTasks.map((task, idx) => {
                   const isTimerActive = focusTimer.activeTask?.id === task.id && focusTimer.running;
                   return (
                     <li
                       key={task.id}
-                      className="flex flex-wrap items-start justify-between gap-3 px-5 py-4 transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
+                      className="flex flex-wrap items-start justify-between gap-3 px-5 py-4 transition-colors hover:bg-[var(--bg-subtle)]/45"
                     >
                       <div className="flex min-w-0 flex-1 items-start gap-3">
                         <button
                           type="button"
                           onClick={() => onUpdateTaskStatus(task.id, "completed")}
-                          className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border border-slate-300 text-transparent transition-colors hover:border-emerald-600 hover:bg-emerald-50 hover:text-emerald-600 dark:border-slate-600 dark:hover:border-emerald-500 dark:hover:bg-emerald-950"
+                          className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-[var(--border-strong)] text-transparent transition-colors hover:border-emerald-600 hover:bg-emerald-500/10 hover:text-emerald-600"
                           aria-label={`Complete ${task.title}`}
                         >
                           <Check className="h-3.5 w-3.5" />
@@ -579,37 +723,34 @@ export function TodayView({
                           <button
                             type="button"
                             onClick={() => onEditTask(task)}
-                            className="flex items-baseline gap-2 text-left group"
+                            className="group flex items-baseline gap-2.5 text-left"
                           >
-                            <span className="font-mono text-xs tabular-nums text-slate-400">
+                            <span className="font-mono text-xs tabular-nums text-[var(--text-muted)]">
                               0{idx + 1}
                             </span>
-                            <span className="text-sm font-medium text-slate-900 group-hover:underline dark:text-slate-100">
+                            <span className="text-sm font-medium text-[var(--text-primary)] group-hover:underline">
                               {task.title}
                             </span>
                           </button>
                           {task.notes && (
-                            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                              {task.notes}
-                            </p>
+                            <p className="mt-1 text-xs text-[var(--text-secondary)]">{task.notes}</p>
                           )}
-                          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                            <span>{task.domain}</span>
-                            {(task.scope === "household" || (task.assignee && task.assignee !== "Me")) && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span>{task.assignee || "Household"}</span>
-                              </>
-                            )}
-                            <span aria-hidden="true">·</span>
-                            <span className="font-mono tabular-nums">{task.estimateMinutes} min</span>
-                            {task.dueDate && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span className="font-mono tabular-nums">{task.dueDate}</span>
-                              </>
-                            )}
-                          </div>
+                          <MetaLine
+                            className="mt-1.5"
+                            items={[
+                              task.domain,
+                              (task.scope === "household" || (task.assignee && task.assignee !== "Me")) &&
+                                (task.assignee || "Household"),
+                              <span key="est" className="font-mono tabular-nums">
+                                {task.estimateMinutes} min
+                              </span>,
+                              task.dueDate && (
+                                <span key="due" className="font-mono tabular-nums">
+                                  {task.dueDate}
+                                </span>
+                              ),
+                            ]}
+                          />
                         </div>
                       </div>
 
@@ -620,7 +761,7 @@ export function TodayView({
                               type="button"
                               onClick={() => onReorderFocusTask(task.id, "up")}
                               disabled={idx === 0}
-                              className="flex h-7 w-6 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-30 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                              className="flex h-8 w-7 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] disabled:opacity-30"
                               title="Move priority up"
                               aria-label={`Move ${task.title} up`}
                             >
@@ -630,7 +771,7 @@ export function TodayView({
                               type="button"
                               onClick={() => onReorderFocusTask(task.id, "down")}
                               disabled={idx === focusTasks.length - 1}
-                              className="flex h-7 w-6 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-30 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                              className="flex h-8 w-7 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] disabled:opacity-30"
                               title="Move priority down"
                               aria-label={`Move ${task.title} down`}
                             >
@@ -641,7 +782,7 @@ export function TodayView({
                         <button
                           type="button"
                           onClick={() => scheduleBlockForTask(task)}
-                          className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                          className="flex h-9 w-9 items-center justify-center rounded-xl text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
                           title="Block time on Day Rhythm"
                           aria-label={`Schedule time block for ${task.title}`}
                         >
@@ -650,10 +791,10 @@ export function TodayView({
                         <button
                           type="button"
                           onClick={() => focusTimer.startOrToggleTask(task)}
-                          className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium whitespace-nowrap transition-colors ${
+                          className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium whitespace-nowrap transition-colors ${
                             isTimerActive
-                              ? "border-violet-600 bg-violet-50 text-violet-700 dark:border-violet-500 dark:bg-violet-950/60 dark:text-violet-300"
-                              : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+                              ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-ink)]"
+                              : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
                           }`}
                         >
                           {isTimerActive ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
@@ -662,7 +803,7 @@ export function TodayView({
                         <button
                           type="button"
                           onClick={() => onUpdateTaskStatus(task.id, "inbox")}
-                          className="flex h-8 items-center rounded-lg px-2 text-xs text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+                          className="flex h-9 items-center rounded-xl px-2.5 text-xs text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
                           title="Defer back to Inbox"
                         >
                           Defer
@@ -670,7 +811,7 @@ export function TodayView({
                         <button
                           type="button"
                           onClick={() => onUpdateTaskStatus(task.id, "dropped")}
-                          className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/50 dark:hover:text-red-400"
+                          className="flex h-9 w-9 items-center justify-center rounded-xl text-[var(--text-muted)] transition-colors hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400"
                           title="Drop intentionally (One Less)"
                           aria-label={`Drop ${task.title}`}
                         >
@@ -685,7 +826,7 @@ export function TodayView({
 
             <form
               onSubmit={handleQuickAddFocus}
-              className="flex flex-wrap items-center gap-2 border-t border-slate-200 px-5 py-3.5 dark:border-slate-800"
+              className="flex flex-wrap items-center gap-2 border-t border-[var(--border-hairline)] bg-[var(--bg-subtle)]/40 px-5 py-3.5"
             >
               <input
                 type="text"
@@ -696,13 +837,13 @@ export function TodayView({
                     ? t.today.focusPlaceholder
                     : t.today.focusFullPlaceholder
                 }
-                className="min-w-[180px] flex-1 bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none dark:text-slate-100"
+                className="min-w-[180px] flex-1 bg-transparent text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
               />
               <select
                 value={quickFocusDomain}
                 onChange={(e) => setQuickFocusDomain(e.target.value as LifeDomain)}
                 aria-label="Life area"
-                className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs text-slate-700 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                className="oneless-input h-9 px-2.5 text-xs"
               >
                 {DOMAINS.map((d) => (
                   <option key={d} value={d}>
@@ -714,7 +855,7 @@ export function TodayView({
                 value={quickFocusScope}
                 onChange={(e) => setQuickFocusScope(e.target.value as ItemScope)}
                 aria-label="Scope"
-                className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs text-slate-700 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                className="oneless-input h-9 px-2.5 text-xs"
               >
                 <option value="personal">Personal</option>
                 <option value="household">Household</option>
@@ -723,7 +864,7 @@ export function TodayView({
                 value={quickFocusMinutes}
                 onChange={(e) => setQuickFocusMinutes(Number(e.target.value))}
                 aria-label="Estimated minutes"
-                className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 font-mono text-xs tabular-nums text-slate-700 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                className="oneless-input h-9 px-2.5 font-mono text-xs tabular-nums"
               >
                 {[15, 25, 30, 45, 60].map((m) => (
                   <option key={m} value={m}>
@@ -733,52 +874,34 @@ export function TodayView({
               </select>
               <button
                 type="submit"
-                className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white whitespace-nowrap transition-colors hover:bg-slate-800 dark:bg-violet-600 dark:hover:bg-violet-500"
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[var(--accent)] px-3.5 text-xs font-medium text-white whitespace-nowrap transition-colors hover:bg-[var(--accent-hover)]"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>{t.today.addBtn}</span>
               </button>
             </form>
-          </div>
+          </SectionSurface>
 
           {/* Persistent Deep-Work Timer & Guided Reset Breathing */}
-          <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3.5 dark:border-slate-800">
-              <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setSessionTab("timer")}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-colors ${
-                    sessionTab === "timer"
-                      ? "bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-slate-100"
-                      : "text-slate-600 hover:text-slate-900 dark:text-slate-400"
-                  }`}
-                >
-                  <Clock className="h-3.5 w-3.5" />
-                  <span>{t.today.focusTimer}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSessionTab("breathe")}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-colors ${
-                    sessionTab === "breathe"
-                      ? "bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-slate-100"
-                      : "text-slate-600 hover:text-slate-900 dark:text-slate-400"
-                  }`}
-                >
-                  <Wind className="h-3.5 w-3.5" />
-                  <span>{t.today.breathe}</span>
-                </button>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-slate-500 dark:text-slate-400">
+          <SectionSurface className="p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] pb-3.5">
+              <SegmentedSwitch
+                value={sessionTab}
+                onChange={setSessionTab}
+                options={[
+                  { id: "timer", label: t.today.focusTimer, icon: <Clock className="h-3.5 w-3.5" /> },
+                  { id: "breathe", label: t.today.breathe, icon: <Wind className="h-3.5 w-3.5" /> },
+                ]}
+              />
+              <div className="flex items-center gap-2.5">
+                <span className="text-xs text-[var(--text-secondary)]">
                   {sessionTab === "timer" ? "Persists across screens" : "4-4-4-4 box reset"}
                 </span>
                 {sessionTab === "timer" && focusTimer.activeTask && (
                   <button
                     type="button"
                     onClick={() => setZenOpen(true)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-violet-200 bg-violet-50 px-2.5 py-1 text-[11px] font-medium text-violet-700 transition-colors hover:bg-violet-100 dark:border-violet-800 dark:bg-violet-950/60 dark:text-violet-300"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-[var(--accent-soft)] px-3 text-[11px] font-semibold text-[var(--accent-ink)] transition-colors hover:brightness-95"
                     title="Launch full-screen distraction-free Zen Focus"
                   >
                     <Maximize2 className="h-3 w-3" />
@@ -792,8 +915,8 @@ export function TodayView({
               focusTimer.activeTask ? (
                 <div className="mt-4">
                   {completedBannerTask && (
-                    <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs dark:border-emerald-900/70 dark:bg-emerald-950/40">
-                      <span className="font-medium text-emerald-800 dark:text-emerald-300">
+                    <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs">
+                      <span className="font-medium text-emerald-700 dark:text-emerald-300">
                         Focus block finished! Mark &ldquo;{completedBannerTask.title}&rdquo; complete?
                       </span>
                       <div className="flex items-center gap-2">
@@ -803,7 +926,7 @@ export function TodayView({
                             onUpdateTaskStatus(completedBannerTask.id, "completed");
                             focusTimer.dismissCompletedBanner();
                           }}
-                          className="rounded-md bg-emerald-700 px-2.5 py-1 text-xs font-medium text-white hover:bg-emerald-800"
+                          className="rounded-lg bg-emerald-700 px-3 py-1 text-xs font-medium text-white hover:bg-emerald-800"
                         >
                           Mark Done
                         </button>
@@ -820,20 +943,22 @@ export function TodayView({
 
                   <div className="flex flex-wrap items-center justify-between gap-4">
                     <div className="min-w-0 flex-1">
-                      <div className="text-xs text-slate-500 dark:text-slate-400">Active Commitment</div>
-                      <div className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">
+                      <div className="text-[11px] font-medium text-[var(--text-secondary)]">
+                        Active Commitment
+                      </div>
+                      <div className="truncate font-display text-sm font-semibold text-[var(--text-primary)]">
                         {focusTimer.activeTask.title}
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2.5 shrink-0">
-                      <span className="font-mono text-2xl font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                    <div className="flex shrink-0 items-center gap-2.5">
+                      <span className="font-mono text-2xl font-semibold tracking-tight tabular-nums text-[var(--text-primary)]">
                         {formatClock(focusTimer.secondsLeft)}
                       </span>
                       <button
                         type="button"
                         onClick={focusTimer.toggleRunning}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 text-xs font-medium text-white transition-colors hover:bg-slate-800 dark:bg-violet-600 dark:hover:bg-violet-500"
+                        className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[var(--accent)] px-3.5 text-xs font-medium text-white transition-colors hover:bg-[var(--accent-hover)]"
                       >
                         {focusTimer.running ? (
                           <Pause className="h-3.5 w-3.5" />
@@ -845,7 +970,7 @@ export function TodayView({
                       <button
                         type="button"
                         onClick={() => focusTimer.applyPreset(focusTimer.presetMinutes)}
-                        className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800"
+                        className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-hairline)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
                         aria-label="Reset timer"
                       >
                         <RotateCcw className="h-3.5 w-3.5" />
@@ -854,9 +979,9 @@ export function TodayView({
                   </div>
 
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-                    <div className="h-1.5 min-w-[140px] flex-1 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                    <div className="h-1.5 min-w-[140px] flex-1 overflow-hidden rounded-full bg-[var(--bg-subtle)]">
                       <div
-                        className="h-full bg-violet-600 transition-all duration-300 dark:bg-violet-500"
+                        className="h-full rounded-full bg-[var(--accent)] transition-all duration-300"
                         style={{ width: `${focusTimer.progressPct}%` }}
                       />
                     </div>
@@ -866,10 +991,10 @@ export function TodayView({
                           key={mins}
                           type="button"
                           onClick={() => focusTimer.applyPreset(mins)}
-                          className={`rounded-md px-2 py-1 font-mono text-[11px] tabular-nums transition-colors ${
+                          className={`rounded-lg px-2.5 py-1 font-mono text-[11px] tabular-nums transition-colors ${
                             focusTimer.presetMinutes === mins
-                              ? "bg-slate-900 text-white dark:bg-slate-700"
-                              : "text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
+                              ? "bg-[var(--accent-soft)] font-semibold text-[var(--accent-ink)]"
+                              : "text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
                           }`}
                         >
                           {mins}m
@@ -879,12 +1004,12 @@ export function TodayView({
                   </div>
                 </div>
               ) : (
-                <div className="mt-4 text-xs text-slate-500 dark:text-slate-400">
+                <div className="mt-4 text-xs text-[var(--text-secondary)]">
                   Add a commitment to Essential Focus above to launch a timed focus block, or switch to{" "}
                   <button
                     type="button"
                     onClick={() => setSessionTab("breathe")}
-                    className="font-medium text-violet-700 hover:underline dark:text-violet-400"
+                    className="font-medium text-[var(--accent-ink)] hover:underline"
                   >
                     Breathe (60s)
                   </button>
@@ -907,30 +1032,30 @@ export function TodayView({
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-4">
                     <div className="flex items-center gap-4">
                       <div
-                        className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-2 border-violet-500/70 bg-violet-50 font-mono text-sm font-semibold tabular-nums text-violet-700 transition-transform duration-1000 ease-in-out dark:bg-violet-950/60 dark:text-violet-300 ${
+                        className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-2 border-[var(--accent)] bg-[var(--accent-soft)] font-mono text-sm font-semibold tabular-nums text-[var(--accent-ink)] transition-transform duration-1000 ease-in-out ${
                           breathRunning ? phase.scale : "scale-100"
                         }`}
                       >
                         {breathRunning ? phase.count : "4s"}
                       </div>
                       <div>
-                        <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        <div className="font-display text-sm font-semibold text-[var(--text-primary)]">
                           {breathRunning ? phase.label : "Guided Box Breathing"}
                         </div>
-                        <div className="text-xs text-slate-500 dark:text-slate-400">
+                        <div className="text-xs text-[var(--text-secondary)]">
                           4s inhale · 4s hold · 4s exhale · 4s rest
                         </div>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2.5 shrink-0">
-                      <span className="font-mono text-lg font-semibold tabular-nums text-slate-700 dark:text-slate-200">
+                    <div className="flex shrink-0 items-center gap-2.5">
+                      <span className="font-mono text-lg font-semibold tabular-nums text-[var(--text-primary)]">
                         {formatClock(remainingBreath)}
                       </span>
                       <button
                         type="button"
                         onClick={() => setBreathRunning((r) => !r)}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 text-xs font-medium text-white transition-colors hover:bg-slate-800 dark:bg-violet-600 dark:hover:bg-violet-500"
+                        className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[var(--accent)] px-3.5 text-xs font-medium text-white transition-colors hover:bg-[var(--accent-hover)]"
                       >
                         {breathRunning ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
                         <span>{breathRunning ? "Pause" : "Start Reset"}</span>
@@ -941,7 +1066,7 @@ export function TodayView({
                           setBreathRunning(false);
                           setBreathElapsed(0);
                         }}
-                        className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800"
+                        className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
                         aria-label="Reset breathing session"
                       >
                         <RotateCcw className="h-3.5 w-3.5" />
@@ -951,48 +1076,52 @@ export function TodayView({
                 );
               })()
             )}
-          </div>
+          </SectionSurface>
 
           {/* Waiting Inbox Preview */}
           {inboxTasks.length > 0 && (
-            <div className="rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-              <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
-                <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  Inbox Queue ({inboxTasks.length})
-                </h3>
-                <span className="text-xs text-slate-500 dark:text-slate-400">
-                  Promote only if today has room
-                </span>
-              </div>
-              <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+            <SectionSurface>
+              <SectionHeader
+                title={`Inbox Queue (${inboxTasks.length})`}
+                action={
+                  <span className="text-xs text-[var(--text-secondary)]">
+                    Promote only if today has room
+                  </span>
+                }
+              />
+              <ul className="divide-y divide-[var(--border-hairline)]">
                 {inboxTasks.slice(0, 4).map((task) => (
-                  <li key={task.id} className="flex items-center justify-between gap-3 px-5 py-3">
+                  <li key={task.id} className="flex items-center justify-between gap-3 px-5 py-3.5">
                     <button
                       type="button"
                       onClick={() => onEditTask(task)}
                       className="min-w-0 text-left"
                     >
-                      <p className="truncate text-sm text-slate-800 hover:underline dark:text-slate-200">
+                      <p className="truncate text-sm font-medium text-[var(--text-primary)] hover:underline">
                         {task.title}
                       </p>
-                      <div className="mt-0.5 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                        <span>{task.domain}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-mono tabular-nums">{task.estimateMinutes} min</span>
-                      </div>
+                      <MetaLine
+                        className="mt-0.5"
+                        items={[
+                          task.domain,
+                          <span key="min" className="font-mono tabular-nums">
+                            {task.estimateMinutes} min
+                          </span>,
+                        ]}
+                      />
                     </button>
                     <div className="flex shrink-0 items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => onUpdateTaskStatus(task.id, "focus")}
-                        className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 whitespace-nowrap transition-colors hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                        className="inline-flex h-8 items-center rounded-xl border border-[var(--border-hairline)] px-3 text-xs font-medium text-[var(--text-primary)] whitespace-nowrap transition-colors hover:bg-[var(--bg-subtle)]"
                       >
                         Move to Today
                       </button>
                       <button
                         type="button"
                         onClick={() => onUpdateTaskStatus(task.id, "dropped")}
-                        className="rounded-lg px-2 py-1 text-xs text-slate-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:text-slate-400 dark:hover:bg-red-950/50 dark:hover:text-red-400"
+                        className="inline-flex h-8 items-center rounded-xl px-2.5 text-xs text-[var(--text-secondary)] transition-colors hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400"
                       >
                         Drop
                       </button>
@@ -1000,11 +1129,11 @@ export function TodayView({
                   </li>
                 ))}
               </ul>
-            </div>
+            </SectionSurface>
           )}
         </div>
 
-        {/* Right: Daily Steps + Day Rhythm + Today's Habits + Pinned Notes & Renewals */}
+        {/* Right: Daily Steps + Day Rhythm + Today's Habits + Everyday Automations + Radar */}
         <div className="space-y-6 xl:col-span-5">
           <StepCounterCard
             compact
@@ -1018,31 +1147,31 @@ export function TodayView({
             onSetDailyStepGoal={onSetDailyStepGoal}
           />
 
-          <div className="rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
-              <div>
-                <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                  {t.today.dayRhythm}
-                </h2>
-                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                  <span className="font-mono tabular-nums">{blockInsights.openMarginHours}h</span> {t.today.openMargin} ·{" "}
-                  {(blockInsights.scheduledMins / 60).toFixed(1)}h blocked
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowBlockForm((v) => !v)}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 whitespace-nowrap transition-colors hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>{t.today.addBlock}</span>
-              </button>
-            </div>
+          <SectionSurface>
+            <SectionHeader
+              title={t.today.dayRhythm}
+              subtitle={
+                <>
+                  <span className="font-mono tabular-nums">{blockInsights.openMarginHours}h</span>{" "}
+                  {t.today.openMargin} · {(blockInsights.scheduledMins / 60).toFixed(1)}h blocked
+                </>
+              }
+              action={
+                <button
+                  type="button"
+                  onClick={() => setShowBlockForm((v) => !v)}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] px-3 text-xs font-medium text-[var(--text-primary)] whitespace-nowrap transition-colors hover:bg-[var(--bg-subtle)]"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>{t.today.addBlock}</span>
+                </button>
+              }
+            />
 
             {showBlockForm && (
               <form
                 onSubmit={handleAddBlock}
-                className="space-y-3 border-b border-slate-200 bg-slate-50/80 px-5 py-4 dark:border-slate-800 dark:bg-slate-950/50"
+                className="space-y-3 border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)]/60 px-5 py-4"
               >
                 <input
                   type="text"
@@ -1050,7 +1179,7 @@ export function TodayView({
                   value={blockTitle}
                   onChange={(e) => setBlockTitle(e.target.value)}
                   placeholder="Block title (e.g., Quiet reading or Deep work)"
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                  className="oneless-input h-10 w-full px-3 text-sm"
                 />
                 <div className="grid grid-cols-3 gap-2">
                   <input
@@ -1058,20 +1187,20 @@ export function TodayView({
                     value={blockStart}
                     onChange={(e) => setBlockStart(e.target.value)}
                     aria-label="Start time"
-                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs tabular-nums text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    className="oneless-input h-9 px-2.5 font-mono text-xs tabular-nums"
                   />
                   <input
                     type="time"
                     value={blockEnd}
                     onChange={(e) => setBlockEnd(e.target.value)}
                     aria-label="End time"
-                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs tabular-nums text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    className="oneless-input h-9 px-2.5 font-mono text-xs tabular-nums"
                   />
                   <select
                     value={blockDomain}
                     onChange={(e) => setBlockDomain(e.target.value as LifeDomain)}
                     aria-label="Domain"
-                    className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                    className="oneless-input h-9 px-2.5 text-xs"
                   >
                     {DOMAINS.map((d) => (
                       <option key={d} value={d}>
@@ -1084,13 +1213,13 @@ export function TodayView({
                   <button
                     type="button"
                     onClick={() => setShowBlockForm(false)}
-                    className="rounded-lg px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-200/60 dark:text-slate-400 dark:hover:bg-slate-800"
+                    className="h-9 rounded-xl px-3 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
-                    className="rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-medium text-white dark:bg-violet-600"
+                    className="h-9 rounded-xl bg-[var(--accent)] px-3.5 text-xs font-medium text-white hover:bg-[var(--accent-hover)]"
                   >
                     Save Block
                   </button>
@@ -1099,7 +1228,7 @@ export function TodayView({
             )}
 
             {/* Visual Waking-Day Rhythm Timeline (06:00 – 22:00) */}
-            <div className="border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
+            <div className="border-b border-[var(--border-hairline)] px-5 py-4">
               {(() => {
                 const startMin = 6 * 60;
                 const spanMin = 16 * 60;
@@ -1110,7 +1239,7 @@ export function TodayView({
 
                 return (
                   <div>
-                    <div className="relative h-6 overflow-hidden rounded-md bg-slate-100 dark:bg-slate-950">
+                    <div className="relative h-6 overflow-hidden rounded-lg bg-[var(--bg-subtle)]">
                       {todayBlocks.map((b) => {
                         const s = Math.max(startMin, timeToMinutes(b.startTime));
                         const e = Math.min(22 * 60, Math.max(s + 15, timeToMinutes(b.endTime)));
@@ -1122,10 +1251,8 @@ export function TodayView({
                             key={b.id}
                             title={`${b.title} (${b.startTime}–${b.endTime})`}
                             style={{ left: `${left}%`, width: `${width}%` }}
-                            className={`absolute top-1 bottom-1 rounded-sm ${
-                              overlap
-                                ? "bg-amber-500/85"
-                                : "bg-violet-600/85 dark:bg-violet-500/85"
+                            className={`absolute top-1 bottom-1 rounded ${
+                              overlap ? "bg-amber-500/85" : "bg-[var(--accent)]/85"
                             }`}
                           />
                         );
@@ -1138,24 +1265,41 @@ export function TodayView({
                         />
                       )}
                     </div>
-                    <div className="mt-1.5 flex items-center justify-between font-mono text-[10px] text-slate-400">
+                    <div className="mt-1.5 flex items-center justify-between font-mono text-[10px] text-[var(--text-muted)]">
                       <span>06:00</span>
                       <span>12:00</span>
                       <span>18:00</span>
                       <span>22:00</span>
                     </div>
-                    <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                      <span className="text-[10px] text-slate-400">{t.today.quickProtect}</span>
+                    <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <span className="text-[11px] font-medium text-[var(--text-muted)]">
+                        {t.today.quickProtect}
+                      </span>
                       {[
-                        { title: "Deep Work Window", startTime: "09:30", endTime: "11:00", domain: "Work" as LifeDomain },
-                        { title: "Midday Walk & Reset", startTime: "13:00", endTime: "13:30", domain: "Health" as LifeDomain },
-                        { title: "Screen-Free Evening", startTime: "19:00", endTime: "20:30", domain: "Personal" as LifeDomain },
+                        {
+                          title: "Deep Work Window",
+                          startTime: "09:30",
+                          endTime: "11:00",
+                          domain: "Work" as LifeDomain,
+                        },
+                        {
+                          title: "Midday Walk & Reset",
+                          startTime: "13:00",
+                          endTime: "13:30",
+                          domain: "Health" as LifeDomain,
+                        },
+                        {
+                          title: "Screen-Free Evening",
+                          startTime: "19:00",
+                          endTime: "20:30",
+                          domain: "Personal" as LifeDomain,
+                        },
                       ].map((preset) => (
                         <button
                           key={preset.title}
                           type="button"
                           onClick={() => onAddBlock(preset)}
-                          className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-medium text-slate-600 transition-colors hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-400 dark:hover:bg-slate-800"
+                          className="text-[11px] font-medium text-[var(--accent-ink)] transition-colors hover:underline"
                         >
                           + {preset.title}
                         </button>
@@ -1167,35 +1311,39 @@ export function TodayView({
             </div>
 
             {todayBlocks.length === 0 ? (
-              <div className="px-5 py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+              <div className="px-5 py-8 text-center text-xs text-[var(--text-secondary)]">
                 {t.today.noBlocks}
               </div>
             ) : (
-              <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+              <ul className="divide-y divide-[var(--border-hairline)]">
                 {todayBlocks.map((block) => {
                   const hasOverlap = blockInsights.overlapIds.has(block.id);
                   return (
                     <li key={block.id} className="flex items-center justify-between gap-3 px-5 py-3.5">
                       <div className="flex min-w-0 items-center gap-4">
-                        <span className="font-mono text-xs tabular-nums text-slate-500 whitespace-nowrap dark:text-slate-400">
+                        <span className="font-mono text-xs tabular-nums text-[var(--text-secondary)] whitespace-nowrap">
                           {block.startTime} – {block.endTime}
                         </span>
                         <div className="min-w-0">
-                          <p className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">
+                          <p className="truncate text-sm font-medium text-[var(--text-primary)]">
                             {block.title}
                           </p>
-                          <p className="text-xs text-slate-500 dark:text-slate-400">
-                            {block.domain}
-                            {hasOverlap && (
-                              <span className="text-amber-600 dark:text-amber-400"> · Time overlap</span>
-                            )}
-                          </p>
+                          <MetaLine
+                            items={[
+                              block.domain,
+                              hasOverlap && (
+                                <span key="ov" className="text-amber-600 dark:text-amber-400">
+                                  Time overlap
+                                </span>
+                              ),
+                            ]}
+                          />
                         </div>
                       </div>
                       <button
                         type="button"
                         onClick={() => onDeleteBlock(block.id)}
-                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
                         aria-label={`Remove block ${block.title}`}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -1205,33 +1353,29 @@ export function TodayView({
                 })}
               </ul>
             )}
-          </div>
+          </SectionSurface>
 
           {/* Today's Habits */}
-          <div className="rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
-              <div>
-                <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                  {t.today.todayRoutines}
-                </h2>
-                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                  Quiet daily anchors with weekly progress.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => onNavigate("habits")}
-                className="text-xs font-medium text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
-              >
-                {t.today.grid7d}
-              </button>
-            </div>
+          <SectionSurface>
+            <SectionHeader
+              title={t.today.todayRoutines}
+              subtitle="Quiet daily anchors with weekly progress."
+              action={
+                <button
+                  type="button"
+                  onClick={() => onNavigate("habits")}
+                  className="text-xs font-medium text-[var(--accent-ink)] hover:underline"
+                >
+                  {t.today.grid7d}
+                </button>
+              }
+            />
             {activeHabits.length === 0 ? (
-              <div className="px-5 py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+              <div className="px-5 py-8 text-center text-xs text-[var(--text-secondary)]">
                 {t.today.noRoutines}
               </div>
             ) : (
-              <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+              <ul className="divide-y divide-[var(--border-hairline)]">
                 {activeHabits.map((habit) => {
                   const doneToday = habit.completedDates.includes(todayIso);
                   const weekCount = habit.completedDates.filter((d) => weekIsoSet.has(d)).length;
@@ -1243,10 +1387,10 @@ export function TodayView({
                         className="flex min-w-0 flex-1 items-center gap-3 text-left"
                       >
                         <span
-                          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded border transition-colors ${
+                          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors ${
                             doneToday
-                              ? "border-slate-900 bg-slate-900 text-white dark:border-violet-500 dark:bg-violet-600"
-                              : "border-slate-300 bg-white text-transparent dark:border-slate-600 dark:bg-slate-950"
+                              ? "border-[var(--accent)] bg-[var(--accent)] text-white"
+                              : "border-[var(--border-strong)] bg-[var(--bg-surface)] text-transparent"
                           }`}
                         >
                           <Check className="h-3.5 w-3.5" />
@@ -1254,14 +1398,14 @@ export function TodayView({
                         <span
                           className={`truncate text-sm ${
                             doneToday
-                              ? "text-slate-500 line-through dark:text-slate-400"
-                              : "font-medium text-slate-900 dark:text-slate-100"
+                              ? "text-[var(--text-muted)] line-through"
+                              : "font-medium text-[var(--text-primary)]"
                           }`}
                         >
                           {habit.name}
                         </span>
                       </button>
-                      <span className="font-mono text-xs tabular-nums text-slate-500 whitespace-nowrap dark:text-slate-400">
+                      <span className="font-mono text-xs tabular-nums text-[var(--text-secondary)] whitespace-nowrap">
                         {weekCount} / {habit.targetPerWeek} wk
                       </span>
                     </li>
@@ -1269,34 +1413,283 @@ export function TodayView({
                 })}
               </ul>
             )}
-          </div>
+          </SectionSurface>
+
+          {/* Proactive Intelligence & Everyday Automations */}
+          {!data.simplifiedMode && (
+            <SectionSurface>
+              <SectionHeader
+                title="Everyday Automations"
+                subtitle="Rule-based workspace checks & natural-language workflows you control."
+                icon={<Zap className="h-4 w-4" />}
+                action={
+                  <div className="flex items-center gap-1.5">
+                    {onAddAutomation && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowAutoBuilder((v) => !v);
+                          setAutoError(null);
+                        }}
+                        className="inline-flex h-8 items-center gap-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] whitespace-nowrap hover:bg-[var(--bg-subtle)]"
+                      >
+                        <Plus className="h-3 w-3" />
+                        <span>New Rule</span>
+                      </button>
+                    )}
+                    {onToggleProactiveIntelligence && (
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={data.proactiveIntelligenceEnabled !== false}
+                        onClick={() =>
+                          onToggleProactiveIntelligence(data.proactiveIntelligenceEnabled === false)
+                        }
+                        className={`h-8 rounded-xl border px-2.5 text-[11px] font-medium whitespace-nowrap transition-colors ${
+                          data.proactiveIntelligenceEnabled !== false
+                            ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-ink)]"
+                            : "border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]"
+                        }`}
+                      >
+                        {data.proactiveIntelligenceEnabled !== false ? "Active" : "Paused"}
+                      </button>
+                    )}
+                  </div>
+                }
+              />
+
+              {showAutoBuilder && onAddAutomation && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const q = autoPrompt.trim();
+                    if (!q || autoLoading) return;
+                    setAutoLoading(true);
+                    setAutoError(null);
+                    void generateWorkflowAi({ prompt: q, data })
+                      .then((res) => {
+                        onAddAutomation({
+                          name: res.name,
+                          description: res.description,
+                          trigger: res.trigger,
+                          actionType: "custom_nl",
+                          enabled: true,
+                          conditionText: res.conditionText,
+                          steps: res.steps,
+                          requiresApproval: res.requiresApproval,
+                        });
+                        setAutoPrompt("");
+                        setShowAutoBuilder(false);
+                      })
+                      .catch((err: unknown) => {
+                        setAutoError(
+                          err instanceof Error ? err.message : "Could not generate workflow rule."
+                        );
+                      })
+                      .finally(() => setAutoLoading(false));
+                  }}
+                  className="border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)]/60 px-5 py-3.5"
+                >
+                  <label
+                    htmlFor="nl-auto-input"
+                    className="block text-[11px] font-medium text-[var(--text-secondary)]"
+                  >
+                    Describe a rule in plain language
+                  </label>
+                  <div className="mt-1.5 flex items-center gap-2">
+                    <input
+                      id="nl-auto-input"
+                      type="text"
+                      value={autoPrompt}
+                      onChange={(e) => setAutoPrompt(e.target.value)}
+                      placeholder='e.g. "Every Friday afternoon check stalled projects and bills over budget"'
+                      className="oneless-input h-9 min-w-0 flex-1 px-3 text-xs"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!autoPrompt.trim() || autoLoading}
+                      className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-[var(--accent)] px-3 text-xs font-medium text-white whitespace-nowrap hover:bg-[var(--accent-hover)] disabled:opacity-50"
+                    >
+                      <Sparkles className="h-3 w-3" />
+                      <span>{autoLoading ? "Building..." : "Build Rule"}</span>
+                    </button>
+                  </div>
+                  {autoError && (
+                    <p className="mt-1.5 text-[11px] text-rose-600 dark:text-rose-400">{autoError}</p>
+                  )}
+                </form>
+              )}
+
+              <ul className="divide-y divide-[var(--border-hairline)]">
+                {(data.automations ?? createDefaultAutomations()).map((rule) => {
+                  const runCheckNow = () => {
+                    if (!onRecordAutomationRun) return;
+                    let summary = "Checked.";
+                    if (rule.actionType === "focus_cap_guard") {
+                      summary =
+                        focusTasks.length > data.dailyFocusLimit
+                          ? `Over cap: ${focusTasks.length}/${data.dailyFocusLimit} focus tasks. Consider deferring ${focusTasks.length - data.dailyFocusLimit}.`
+                          : `Balanced: ${focusTasks.length}/${data.dailyFocusLimit} focus slots used.`;
+                    } else if (rule.actionType === "hydration_check") {
+                      const ml = data.wellness?.hydrationLogs?.[todayIso] ?? 0;
+                      const goal = data.wellness?.hydrationGoalMl ?? 2250;
+                      const rem = Math.max(0, goal - ml);
+                      summary = rem === 0 ? `Goal reached (${ml} ml).` : `${ml}/${goal} ml logged (${rem} ml remaining).`;
+                    } else if (rule.actionType === "bill_renewal_scan") {
+                      const reviewCount = data.subscriptions.filter((s) => s.status === "review").length;
+                      summary = `${upcomingBills.length} renewal(s) in 14 days · ${reviewCount} bill(s) flagged for review.`;
+                    } else if (rule.actionType === "evening_reflection") {
+                      const hasToday = data.reflections.some((r) => r.date === todayIso);
+                      summary = hasToday
+                        ? "Evening reflection saved for today."
+                        : "No reflection logged yet today — ready in Wind-Down.";
+                    } else if (rule.actionType === "custom_nl") {
+                      const stalledProjects = (data.projects ?? []).filter((p) => p.status === "stalled").length;
+                      const activeMonthly = data.subscriptions
+                        .filter((s) => s.status !== "cancelled")
+                        .reduce((acc, s) => acc + (s.cadence === "yearly" ? s.amount / 12 : s.amount), 0);
+                      const capNote =
+                        data.monthlyBudgetLimit && data.monthlyBudgetLimit > 0
+                          ? ` · $${activeMonthly.toFixed(0)}/$${data.monthlyBudgetLimit} budget`
+                          : "";
+                      summary = `${focusTasks.length} focus · ${stalledProjects} stalled projects · ${(data.stepLogs[todayIso] ?? 0).toLocaleString()} steps${capNote}${rule.requiresApproval ? " (approval required for external edits)" : ""}`;
+                    } else {
+                      const doneCnt = data.tasks.filter((tk) => tk.status === "completed").length;
+                      summary = `${doneCnt} completed, ${droppedCount} dropped, ${(data.stepLogs[todayIso] ?? 0).toLocaleString()} steps today.`;
+                    }
+                    onRecordAutomationRun(rule.id, summary);
+                  };
+
+                  const hasHistory = Boolean(rule.history && rule.history.length > 0);
+                  const historyOpen = Boolean(expandedRuleHistory[rule.id]);
+
+                  return (
+                    <li key={rule.id} className="px-5 py-3.5">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-baseline gap-2">
+                            <span className="text-xs font-semibold text-[var(--text-primary)]">
+                              {rule.name}
+                            </span>
+                            <MetaLine
+                              items={[
+                                <span key="tr" className="font-mono text-[11px]">
+                                  {rule.trigger}
+                                </span>,
+                                rule.requiresApproval && (
+                                  <span key="ap" className="font-medium text-amber-700 dark:text-amber-400">
+                                    Approval gate
+                                  </span>
+                                ),
+                              ]}
+                            />
+                          </div>
+                          <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+                            {rule.lastSummary || rule.description}
+                          </p>
+                          {rule.steps && rule.steps.length > 0 && (
+                            <p className="mt-1 text-[11px] text-[var(--text-muted)]">
+                              Steps: {rule.steps.join(" → ")}
+                            </p>
+                          )}
+                          {hasHistory && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedRuleHistory((prev) => ({
+                                  ...prev,
+                                  [rule.id]: !prev[rule.id],
+                                }))
+                              }
+                              className="mt-1 text-[11px] font-medium text-[var(--accent-ink)] hover:underline"
+                            >
+                              {historyOpen ? "Hide recent checks" : `Recent checks (${rule.history!.length})`}
+                            </button>
+                          )}
+                          {historyOpen && rule.history && (
+                            <ul className="mt-2 space-y-1 border-l border-[var(--border-hairline)] pl-3">
+                              {rule.history.slice(0, 4).map((entry, idx) => (
+                                <li
+                                  key={`${rule.id}-hist-${idx}`}
+                                  className="text-[11px] text-[var(--text-secondary)]"
+                                >
+                                  <span className="font-mono text-[var(--text-muted)]">
+                                    {entry.at.slice(11, 16)}
+                                  </span>{" "}
+                                  · {entry.summary}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {onRecordAutomationRun && (
+                            <button
+                              type="button"
+                              onClick={runCheckNow}
+                              className="h-8 rounded-lg border border-[var(--border-hairline)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] whitespace-nowrap hover:bg-[var(--bg-subtle)]"
+                            >
+                              Run Check
+                            </button>
+                          )}
+                          {onToggleAutomation && (
+                            <button
+                              type="button"
+                              onClick={() => onToggleAutomation(rule.id)}
+                              className={`h-8 rounded-lg px-2.5 text-[11px] font-medium whitespace-nowrap ${
+                                rule.enabled
+                                  ? "bg-[var(--accent)] text-white"
+                                  : "border border-[var(--border-hairline)] text-[var(--text-secondary)]"
+                              }`}
+                            >
+                              {rule.enabled ? "On" : "Off"}
+                            </button>
+                          )}
+                          {onDeleteAutomation && rule.actionType === "custom_nl" && (
+                            <button
+                              type="button"
+                              onClick={() => onDeleteAutomation(rule.id)}
+                              aria-label={`Delete rule ${rule.name}`}
+                              className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </SectionSurface>
+          )}
 
           {/* Pinned Notes & Upcoming Renewals Glance */}
           {(pinnedNotes.length > 0 || upcomingBills.length > 0) && (
-            <div className="rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-              <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
-                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  {t.today.onYourRadar}
-                </h2>
-                <span className="text-xs text-slate-500 dark:text-slate-400">
-                  Pinned notes &amp; 14-day renewals
-                </span>
-              </div>
-              <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+            <SectionSurface>
+              <SectionHeader
+                title={t.today.onYourRadar}
+                action={
+                  <span className="text-xs text-[var(--text-secondary)]">
+                    Pinned notes &amp; 14-day renewals
+                  </span>
+                }
+              />
+              <ul className="divide-y divide-[var(--border-hairline)]">
                 {pinnedNotes.map((note) => (
                   <li key={note.id}>
                     <button
                       type="button"
                       onClick={() => onNavigate("notes")}
-                      className="flex w-full items-center justify-between gap-3 px-5 py-3 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                      className="flex w-full items-center justify-between gap-3 px-5 py-3.5 text-left transition-colors hover:bg-[var(--bg-subtle)]/50"
                     >
                       <div className="flex min-w-0 items-center gap-2.5">
-                        <Pin className="h-3.5 w-3.5 shrink-0 text-violet-600 dark:text-violet-400" />
-                        <span className="truncate text-sm font-medium text-slate-800 dark:text-slate-200">
+                        <Pin className="h-3.5 w-3.5 shrink-0 text-[var(--accent-ink)]" />
+                        <span className="truncate text-sm font-medium text-[var(--text-primary)]">
                           {note.title}
                         </span>
                       </div>
-                      <span className="text-xs text-slate-400 whitespace-nowrap">Note</span>
+                      <span className="text-xs text-[var(--text-muted)] whitespace-nowrap">Note</span>
                     </button>
                   </li>
                 ))}
@@ -1305,24 +1698,24 @@ export function TodayView({
                     <button
                       type="button"
                       onClick={() => onNavigate("subscriptions")}
-                      className="flex w-full items-center justify-between gap-3 px-5 py-3 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                      className="flex w-full items-center justify-between gap-3 px-5 py-3.5 text-left transition-colors hover:bg-[var(--bg-subtle)]/50"
                     >
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-slate-800 dark:text-slate-200">
+                        <p className="truncate text-sm font-medium text-[var(--text-primary)]">
                           {bill.name}
                         </p>
-                        <p className="font-mono text-xs tabular-nums text-slate-500 dark:text-slate-400">
+                        <p className="font-mono text-xs tabular-nums text-[var(--text-secondary)]">
                           Renews {bill.nextBillingDate}
                         </p>
                       </div>
-                      <span className="font-mono text-xs font-medium tabular-nums text-slate-700 whitespace-nowrap dark:text-slate-300">
+                      <span className="font-mono text-xs font-semibold tabular-nums text-[var(--text-primary)] whitespace-nowrap">
                         ${bill.amount.toFixed(2)}
                       </span>
                     </button>
                   </li>
                 ))}
               </ul>
-            </div>
+            </SectionSurface>
           )}
         </div>
       </div>

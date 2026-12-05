@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Footprints, Pause, Pencil, Play, Plus } from "lucide-react";
 import { getWeekDates, toIsoDate } from "../data/seed";
 import type { StepUnit, WeekStart } from "../types";
+import { MetaLine, SectionSurface } from "./ui/OnelessPrimitives";
 
 interface StepCounterCardProps {
   todaySteps: number;
@@ -38,7 +39,6 @@ export function StepCounterCard({
   const [draftSteps, setDraftSteps] = useState(String(activeSteps));
   const [draftGoal, setDraftGoal] = useState(String(dailyStepGoal));
 
-  // Live accelerometer walk counter state
   const [walkActive, setWalkActive] = useState(false);
   const [sessionSteps, setSessionSteps] = useState(0);
   const [sensorStatus, setSensorStatus] = useState<string | null>(null);
@@ -177,39 +177,46 @@ export function StepCounterCard({
       : `Steps · ${week.find((w) => w.iso === activeIso)?.shortDay ?? activeIso}`;
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+    <SectionSurface className="p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-start gap-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-violet-400">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--bg-subtle)] text-[var(--accent-ink)]">
             <Footprints className="h-4 w-4" />
           </div>
           <div>
-            <div className="flex flex-wrap items-baseline gap-2">
-              <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                {activeDayLabel}
-              </h2>
-              <span className="text-xs text-slate-500 dark:text-slate-400">
-                ~{distanceValue} {stepUnit} · ~{walkMinutes}m walk · 7d avg{" "}
-                <span className="font-mono tabular-nums">{weekAvg.toLocaleString()}</span>
-              </span>
-            </div>
-            <div className="mt-1 flex items-baseline gap-2">
-              <span className="font-mono text-2xl font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+            <h2 className="font-display text-sm font-semibold tracking-[-0.01em] text-[var(--text-primary)] sm:text-[15px]">
+              {activeDayLabel}
+            </h2>
+            <MetaLine
+              className="mt-0.5"
+              items={[
+                `~${distanceValue} ${stepUnit}`,
+                `~${walkMinutes}m walk`,
+                <>
+                  7d avg{" "}
+                  <span className="font-mono tabular-nums text-[var(--text-primary)]">
+                    {weekAvg.toLocaleString()}
+                  </span>
+                </>,
+              ]}
+            />
+            <div className="mt-2 flex items-baseline gap-2">
+              <span className="font-mono text-2xl font-semibold tracking-tight tabular-nums text-[var(--text-primary)]">
                 {activeSteps.toLocaleString()}
               </span>
-              <span className="font-mono text-xs tabular-nums text-slate-500 dark:text-slate-400">
+              <span className="font-mono text-xs tabular-nums text-[var(--text-secondary)]">
                 / {dailyStepGoal.toLocaleString()} goal ({progressPct}%)
               </span>
             </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex shrink-0 items-center gap-2">
           {!compact && activeIso !== todayIso && (
             <button
               type="button"
               onClick={() => setSelectedDateIso(todayIso)}
-              className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600 whitespace-nowrap hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+              className="inline-flex h-9 items-center rounded-xl border border-[var(--border-hairline)] px-3 text-xs font-medium text-[var(--text-secondary)] whitespace-nowrap transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
             >
               Back to Today
             </button>
@@ -217,10 +224,10 @@ export function StepCounterCard({
           <button
             type="button"
             onClick={() => void toggleWalkMode()}
-            className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium whitespace-nowrap transition-colors ${
+            className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium whitespace-nowrap transition-colors ${
               walkActive
-                ? "border-violet-600 bg-violet-50 text-violet-800 dark:border-violet-500 dark:bg-violet-950/60 dark:text-violet-300"
-                : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-ink)]"
+                : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
             }`}
           >
             {walkActive ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
@@ -230,7 +237,7 @@ export function StepCounterCard({
           <button
             type="button"
             onClick={() => setEditing((v) => !v)}
-            className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-500 transition-colors hover:bg-slate-50 hover:text-slate-900 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+            className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-hairline)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
             aria-label="Edit steps or goal"
             title="Edit selected day's steps or daily goal"
           >
@@ -239,29 +246,31 @@ export function StepCounterCard({
         </div>
       </div>
 
-      {/* Progress Bar */}
-      <div className="mt-3.5 h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+      {/* Progress Track */}
+      <div className="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
         <div
-          className={`h-full transition-all duration-300 ${
-            progressPct >= 100 ? "bg-emerald-600 dark:bg-emerald-500" : "bg-slate-900 dark:bg-violet-500"
+          className={`h-full rounded-full transition-all duration-300 ${
+            progressPct >= 100
+              ? "bg-emerald-600 dark:bg-emerald-500"
+              : "bg-[var(--accent)]"
           }`}
           style={{ width: `${progressPct}%` }}
         />
       </div>
 
       {sensorStatus && (
-        <p className="mt-2.5 text-xs leading-relaxed text-slate-500 dark:text-slate-400">{sensorStatus}</p>
+        <p className="mt-2.5 text-xs leading-relaxed text-[var(--text-secondary)]">{sensorStatus}</p>
       )}
 
       {editing && (
         <form
           onSubmit={handleSaveManual}
-          className="mt-3.5 flex flex-wrap items-end gap-3 border-t border-slate-200 pt-3.5 dark:border-slate-800"
+          className="mt-4 flex flex-wrap items-end gap-3 border-t border-[var(--border-hairline)] pt-4"
         >
           <div>
             <label
               htmlFor="edit-today-steps"
-              className="block text-[11px] font-medium text-slate-600 dark:text-slate-400"
+              className="block text-[11px] font-medium text-[var(--text-secondary)]"
             >
               {activeIso === todayIso ? "Today's Steps" : `Steps (${activeIso})`}
             </label>
@@ -272,13 +281,13 @@ export function StepCounterCard({
               max={100000}
               value={draftSteps}
               onChange={(e) => setDraftSteps(e.target.value)}
-              className="mt-1 w-28 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono text-xs tabular-nums text-slate-900 focus:border-slate-900 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              className="oneless-input mt-1 h-9 w-28 px-2.5 font-mono text-xs tabular-nums"
             />
           </div>
           <div>
             <label
               htmlFor="edit-step-goal"
-              className="block text-[11px] font-medium text-slate-600 dark:text-slate-400"
+              className="block text-[11px] font-medium text-[var(--text-secondary)]"
             >
               Daily Goal
             </label>
@@ -290,12 +299,12 @@ export function StepCounterCard({
               step={500}
               value={draftGoal}
               onChange={(e) => setDraftGoal(e.target.value)}
-              className="mt-1 w-28 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono text-xs tabular-nums text-slate-900 focus:border-slate-900 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              className="oneless-input mt-1 h-9 w-28 px-2.5 font-mono text-xs tabular-nums"
             />
           </div>
           <button
             type="submit"
-            className="inline-flex h-8 items-center gap-1 rounded-lg bg-slate-900 px-3 text-xs font-medium text-white hover:bg-slate-800 dark:bg-violet-600 dark:hover:bg-violet-500"
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[var(--accent)] px-3.5 text-xs font-medium text-white transition-colors hover:bg-[var(--accent-hover)]"
           >
             <Check className="h-3.5 w-3.5" />
             <span>Save</span>
@@ -304,16 +313,16 @@ export function StepCounterCard({
       )}
 
       {/* Quick Log Buttons */}
-      <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2">
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           {[500, 1000, 2500].map((amount) => (
             <button
               key={amount}
               type="button"
               onClick={() => onAddSteps(amount, activeIso)}
-              className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2.5 font-mono text-[11px] font-medium tabular-nums text-slate-700 whitespace-nowrap transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 font-mono text-[11px] font-medium tabular-nums text-[var(--text-primary)] whitespace-nowrap transition-colors hover:border-[var(--border-strong)]"
             >
-              <Plus className="h-3 w-3" />
+              <Plus className="h-3 w-3 text-[var(--accent-ink)]" />
               <span>{amount.toLocaleString()}</span>
             </button>
           ))}
@@ -328,10 +337,10 @@ export function StepCounterCard({
 
       {/* Full interactive 7-day breakdown in non-compact mode */}
       {!compact && (
-        <div className="mt-5 border-t border-slate-200 pt-4 dark:border-slate-800">
-          <div className="mb-2.5 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+        <div className="mt-5 border-t border-[var(--border-hairline)] pt-4">
+          <div className="mb-3 flex items-center justify-between text-xs text-[var(--text-secondary)]">
             <span>This Week&apos;s Movement (click any day to log or edit)</span>
-            <span className="font-mono tabular-nums">
+            <span className="font-mono tabular-nums text-[var(--text-primary)]">
               Total {weekCounts.reduce((sum, d) => sum + d.steps, 0).toLocaleString()} steps
             </span>
           </div>
@@ -345,21 +354,21 @@ export function StepCounterCard({
                   key={day.iso}
                   type="button"
                   onClick={() => setSelectedDateIso(day.iso)}
-                  className={`flex flex-col items-center gap-1.5 rounded-lg p-1 transition-colors ${
+                  className={`flex flex-col items-center gap-1.5 rounded-xl p-1.5 transition-colors ${
                     isSelected
-                      ? "bg-slate-100 ring-1 ring-slate-300 dark:bg-slate-800/80 dark:ring-violet-500/60"
-                      : "hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                      ? "bg-[var(--accent-soft)] ring-1 ring-[var(--accent)]"
+                      : "hover:bg-[var(--bg-subtle)]"
                   }`}
                   title={`${day.shortDay}: ${day.steps.toLocaleString()} steps (click to edit)`}
                 >
-                  <div className="flex h-16 w-full items-end justify-center rounded-md bg-slate-50 px-1.5 pb-1 dark:bg-slate-950">
+                  <div className="flex h-16 w-full items-end justify-center rounded-lg bg-[var(--bg-subtle)] px-1.5 pb-1">
                     <div
                       className={`w-full rounded-sm transition-all duration-300 ${
                         met
                           ? "bg-emerald-600 dark:bg-emerald-500"
                           : day.isToday
-                            ? "bg-violet-600 dark:bg-violet-500"
-                            : "bg-slate-300 dark:bg-slate-700"
+                            ? "bg-[var(--accent)]"
+                            : "bg-[var(--border-strong)]"
                       }`}
                       style={{ height: `${day.steps > 0 ? barHeight : 3}px` }}
                     />
@@ -367,14 +376,12 @@ export function StepCounterCard({
                   <div className="text-center">
                     <div
                       className={`text-[11px] font-medium ${
-                        day.isToday
-                          ? "text-violet-600 dark:text-violet-400"
-                          : "text-slate-500 dark:text-slate-400"
+                        day.isToday ? "text-[var(--accent-ink)]" : "text-[var(--text-secondary)]"
                       }`}
                     >
                       {day.shortDay}
                     </div>
-                    <div className="font-mono text-[10px] tabular-nums text-slate-400">
+                    <div className="font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
                       {day.steps > 0 ? `${(day.steps / 1000).toFixed(1)}k` : "—"}
                     </div>
                   </div>
@@ -384,6 +391,6 @@ export function StepCounterCard({
           </div>
         </div>
       )}
-    </section>
+    </SectionSurface>
   );
 }
