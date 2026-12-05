@@ -1,6 +1,6 @@
 {
   "name": "ONELESS",
-  "description": "Less to manage. More life to live. An intentional personal life-management workspace for daily priorities, routines, commitments, and recurring bills.",
-  "requestFramePermissions": [],
+  "description": "Less to manage. More life to live. An intentional personal life-management ecosystem for daily priorities, voice intelligence, wellness, knowledge, automations, and recurring bills.",
+  "requestFramePermissions": ["microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
