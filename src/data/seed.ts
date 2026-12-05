@@ -1,4 +1,12 @@
-import type { ThemeMode, WeekStart, WorkspaceData } from "../types";
+
+import type {
+  AutomationRule,
+  ThemeMode,
+  VoicePreferences,
+  WeekStart,
+  WellnessData,
+  WorkspaceData,
+} from "../types";
 
 export function toIsoDate(date: Date): string {
   const year = date.getFullYear();
@@ -22,6 +30,7 @@ export function getWeekDates(
     weekStart === "sunday"
       ? ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
       : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
   return labels.map((shortDay, index) => {
     const d = new Date(startDay);
     d.setDate(startDay.getDate() + index);
@@ -41,33 +50,45 @@ function offsetDateIso(daysOffset: number): string {
   return toIsoDate(d);
 }
 
-export function computeHabitStreak(completedDates: string[], referenceDate = new Date()): number {
+export function computeHabitStreak(
+  completedDates: string[],
+  referenceDate = new Date()
+): number {
   if (!completedDates || completedDates.length === 0) return 0;
+
   const completedSet = new Set(completedDates);
   const cursor = new Date(referenceDate);
   const todayIso = toIsoDate(cursor);
-  // If today isn't logged yet, streak still counts ending yesterday
+
   if (!completedSet.has(todayIso)) {
     cursor.setDate(cursor.getDate() - 1);
   }
+
   let streak = 0;
+
   while (completedSet.has(toIsoDate(cursor))) {
     streak += 1;
     cursor.setDate(cursor.getDate() - 1);
   }
+
   return streak;
 }
 
 export function createSeedWorkspace(): WorkspaceData {
   const week = getWeekDates();
   const todayIso = toIsoDate(new Date());
-  const pastDaysThisWeek = week.filter((d) => d.iso <= todayIso).map((d) => d.iso);
+  const pastDaysThisWeek = week
+    .filter((d) => d.iso <= todayIso)
+    .map((d) => d.iso);
 
   const detectedTimezone =
-    typeof Intl !== "undefined" ? Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" : "UTC";
+    typeof Intl !== "undefined"
+      ? Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"
+      : "UTC";
 
   const stepLogs: Record<string, number> = {};
   const sampleStepCounts = [7420, 9180, 6350, 8640, 10210, 5890, 4200];
+
   week.forEach((day, idx) => {
     if (day.iso < todayIso) {
       stepLogs[day.iso] = sampleStepCounts[idx % sampleStepCounts.length];
@@ -79,7 +100,8 @@ export function createSeedWorkspace(): WorkspaceData {
   return {
     userName: "Personal",
     dailyFocusLimit: 3,
-    dailyIntention: "Finish the highest-leverage work before 2:00 PM and keep the evening unscheduled.",
+    dailyIntention:
+      "Finish the highest-leverage work before 2:00 PM and keep the evening unscheduled.",
     theme: "light",
     weekStart: "monday",
     timezone: detectedTimezone,
@@ -241,7 +263,10 @@ export function createSeedWorkspace(): WorkspaceData {
         name: "Morning walk without headphones",
         domain: "Health",
         targetPerWeek: 5,
-        completedDates: pastDaysThisWeek.slice(0, Math.max(1, pastDaysThisWeek.length - 1)),
+        completedDates: pastDaysThisWeek.slice(
+          0,
+          Math.max(1, pastDaysThisWeek.length - 1)
+        ),
         active: true,
         createdAt: offsetDateIso(-21),
       },
@@ -358,7 +383,10 @@ export function createSeedWorkspace(): WorkspaceData {
 
 export function createEmptyWorkspace(theme: ThemeMode = "light"): WorkspaceData {
   const detectedTimezone =
-    typeof Intl !== "undefined" ? Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" : "UTC";
+    typeof Intl !== "undefined"
+      ? Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"
+      : "UTC";
+
   return {
     userName: "Personal",
     dailyFocusLimit: 3,
@@ -383,3 +411,77 @@ export function createEmptyWorkspace(theme: ThemeMode = "light"): WorkspaceData 
     blocks: [],
   };
 }
+
+// Default wellness data
+export function createDefaultWellness(): WellnessData {
+  return {
+    hydrationGoalMl: 2250,
+    hydrationLogs: {},
+    sleepLogs: {},
+    medications: [],
+    appointments: [],
+    journal: [],
+  };
+}
+
+// Default voice assistant preferences
+export function createDefaultVoicePreferences(): VoicePreferences {
+  return {
+    voiceName: "Kore",
+    speechRate: 1,
+    autoSpeak: false,
+    useCloudTts: false,
+  };
+}
+
+// Default automation rules (disabled until the user enables them)
+export function createDefaultAutomations(): AutomationRule[] {
+  return [
+    {
+      id: "morning-focus-check",
+      name: "Morning Focus Check",
+      description: "Review priorities and daily focus limits.",
+      trigger: "morning",
+      actionType: "focus_cap_guard",
+      enabled: false,
+      requiresApproval: true,
+    },
+    {
+      id: "hydration-check",
+      name: "Hydration Check",
+      description: "Review your hydration log during the day.",
+      trigger: "midday",
+      actionType: "hydration_check",
+      enabled: false,
+      requiresApproval: true,
+    },
+    {
+      id: "bill-renewal-scan",
+      name: "Bill Renewal Scan",
+      description: "Review upcoming subscription renewals.",
+      trigger: "weekly",
+      actionType: "bill_renewal_scan",
+      enabled: false,
+      requiresApproval: true,
+    },
+    {
+      id: "evening-reflection",
+      name: "Evening Reflection",
+      description: "Review the day and prepare a reflection.",
+      trigger: "evening",
+      actionType: "evening_reflection",
+      enabled: false,
+      requiresApproval: true,
+    },
+    {
+      id: "weekly-reset",
+      name: "Weekly Reset",
+      description: "Review tasks and prepare for the coming week.",
+      trigger: "weekly",
+      actionType: "weekly_reset",
+      enabled: false,
+      requiresApproval: true,
+    },
+  ];
+}
+
